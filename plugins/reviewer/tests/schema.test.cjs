@@ -55,9 +55,22 @@ const { HISTORY_ROW, ENGINES, validateHistoryRow, normalizeChange } = require('.
 const goodRow = () => ({ v: 3, ts: '2026-10-24T00:00:00Z', change: 'openspec/changes/x', source: 'result', round: 1, run_id: 'r1',
   engine: 'claude', engines: ['claude'], severity: 'HIGH', category: 'correctness', title: 't', location: 'a.py:f', locations: [{ path: 'a.py', symbol: 'f' }], pattern: 'int(', outcome: 'open' })
 test('a complete v3 row validates', () => assert.deepEqual(validateHistoryRow(goodRow()), []))
+test('v3: note is an optional one-line reason: a string of at most 200 characters; absent is fine and is not required', () => {
+  const r = goodRow(); r.note = 'rollback is owned by platform, tracked in ONE-190'
+  assert.deepEqual(validateHistoryRow(r), [])
+  const num = goodRow(); num.note = 42
+  assert.match(validateHistoryRow(num).join('\n'), /^note: /m)
+  const long = goodRow(); long.note = 'x'.repeat(201)
+  assert.match(validateHistoryRow(long).join('\n'), /note: must be at most 200 characters/)
+  const edge = goodRow(); edge.note = 'x'.repeat(200)
+  assert.deepEqual(validateHistoryRow(edge), [])
+  assert.ok(!HISTORY_ROW.required.includes('note'), 'rows written before note existed stay valid')
+  const unknown = goodRow(); unknown.root = 'R1-1'
+  assert.match(validateHistoryRow(unknown).join('\n'), /root: unknown property/, 'root is workflow output only, never a history field')
+})
 test('v3: v must be 3, outcome is a closed enum, locations are objects with a path', () => {
   const v2 = goodRow(); v2.v = 2; assert.match(validateHistoryRow(v2).join('\n'), /^v: /m)
-  for (const ok of ['open', 'fixed', 'escalated', 'dismissed', 'residual', 'unknown']) { const r = goodRow(); r.outcome = ok; assert.deepEqual(validateHistoryRow(r), [], ok) }
+  for (const ok of ['open', 'fixed', 'escalated', 'dismissed', 'residual', 'accepted', 'unknown']) { const r = goodRow(); r.outcome = ok; assert.deepEqual(validateHistoryRow(r), [], ok) }
   const bad = goodRow(); bad.outcome = 'done'; assert.match(validateHistoryRow(bad).join('\n'), /^outcome: /m)
   const empty = goodRow(); empty.locations = []; assert.match(validateHistoryRow(empty).join('\n'), /locations: must have at least 1/)
   const str = goodRow(); str.locations = ['a.py:f']; assert.match(validateHistoryRow(str).join('\n'), /locations\[0\]/)

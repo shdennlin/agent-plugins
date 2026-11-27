@@ -161,7 +161,7 @@ test('no prompt or doc uses the legacy engine names claude-result / both', () =>
 
 test('spec-dual logs every round from the workflow history; spec rows name the engine', () => {
   const sd = read('commands/spec-dual.md')
-  assert.match(sd, /history\[\]/); assert.match(sd, /--round <n>/); assert.match(sd, /engines/)
+  assert.match(sd, /history\[\]/); assert.match(sd, /logs each round with its `round`/); assert.match(sd, /engines/)
   assert.match(read('agents/spec-orchestrator.md'), /`source: spec`, `engine: claude`/)
 })
 
@@ -253,6 +253,59 @@ test('both fixers end with the FIXER-RESULT block; the spec fix loop runs on mer
 test('spec-dual folds each round through fold-findings.cjs before logging with log-findings.cjs', () => {
   const sd = read('commands/spec-dual.md')
   assert.match(sd, /fold-findings\.cjs/); assert.match(sd, /log-findings\.cjs/); assert.ok(!sd.includes('log-findings.sh'))
+})
+test('spec-dual Step 5 records each human answer as fix|accept|defer keyed by the needsHuman id; Step 6 hands everything to one script that settles, folds, logs and records', () => {
+  const sd = read('commands/spec-dual.md')
+  const s5 = sd.slice(sd.indexOf('### Step 5'), sd.indexOf('### Step 6'))
+  const s6 = sd.slice(sd.indexOf('### Step 6'))
+  assert.match(s5, /answers/); assert.match(s5, /`fix`, `accept` or `defer`/); assert.match(s5, /Retain `history` and `answers` for Step 6/)
+  assert.match(s5, /gate:/, 'a gate-regression entry can be answered too; it matches no row and is only reported')
+  const blocks = [...s6.matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1])
+  assert.equal(blocks.length, 1, 'one Bash call: the Bash tool keeps no shell variable between calls')
+  assert.match(blocks[0], /finish-spec-dual\.cjs/)
+  assert.ok(!/\$APPLIED|\$RUN_ID|mktemp/.test(s6), 'nothing in Step 6 depends on a shell variable set by another call')
+  const order = ['apply-answers.cjs', 'fold-findings.cjs', 'log-findings.cjs', 'record-run.cjs'].map((x) => s6.indexOf(x))
+  assert.ok(order.every((i) => i !== -1) && order.every((x, i) => i === 0 || order[i - 1] < x), 'Step 6 says it runs apply-answers, then fold-findings, then log-findings, then record-run')
+  assert.match(s6, /`accepted`/); assert.match(s6, /wf_/)
+  assert.ok(!/`open`: not sent to that round's fixer\) — pass it through unchanged/.test(s6), 'the old "pass the outcome through unchanged" instruction is gone: the answer settles it')
+})
+test('replaying the Step 6 command, alone in a fresh shell, logs the answered finding as accepted under one run id and records the run with its runtime cost', () => {
+  const { spawnSync } = require('child_process')
+  const os = require('os')
+  const sd = read('commands/spec-dual.md')
+  const blocks = [...sd.slice(sd.indexOf('### Step 6')).matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1])
+  assert.equal(blocks.length, 1)
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sd-replay-'))
+  spawnSync('git', ['init', '-q'], { cwd: dir })
+  const projects = fs.mkdtempSync(path.join(os.tmpdir(), 'sd-replay-proj-'))
+  fs.mkdirSync(path.join(projects, '-proj', 'session-1', 'workflows'), { recursive: true })
+  fs.writeFileSync(path.join(projects, '-proj', 'session-1', 'workflows', 'wf_replay-1.json'), JSON.stringify({ runId: 'wf_replay-1', totalTokens: 4242, durationMs: 60000, agentCount: 13, defaultModel: 'm' }))
+  const F = (title, root, outcome, extra = {}) => ({ title, location: 'design.md §3', severity: 'HIGH', category: 'design', engine: 'claude', engines: ['claude'], outcome, root, ...extra })
+  const answers = [{ id: 'R1-1', answer: 'accept', note: 'owned by platform' }, { id: 'gate:validate: invalid frontmatter', answer: 'defer' }]
+  const payload = JSON.stringify({
+    history: [
+      { round: 1, findings: [F('No rollback owner named', 'R1-1', 'escalated'), F('Typo in heading', 'R1-2', 'fixed', { location: 'proposal.md §1' })] },
+      { round: 2, findings: [F('Rollback owner undefined in tasks', 'R1-1', 'escalated', { location: 'tasks.md §2' })], degraded: true, enginesDown: ['codex'] },
+    ],
+    answers,
+    result: { ready: false, enginesClean: true, reason: '2 blockers need human judgement', rounds: 2, fixRounds: 1, needsHuman: 2 },
+  })
+  const holes = blocks[0].match(/<[^<>\n]+>/g).filter((h) => !/^<<'/.test(h))
+  assert.ok(holes.some((h) => /history, answers and result/.test(h)), 'the block says where the one JSON object goes')
+  const b = blocks[0].replace(/<change>/g, 'openspec/changes/x').replace(/<the Workflow's runId[^>\n]*>/, 'wf_replay-1').replace(/<history, answers and result[^>\n]*>/, payload)
+  const r = spawnSync('bash', ['-c', `set -u\nexport CLAUDE_PLUGIN_ROOT='${ROOT}'\n${b}\n`], { cwd: dir, encoding: 'utf8', env: { ...process.env, RV_PROJECTS_DIR: projects } })
+  assert.equal(r.status, 0, r.stderr + r.stdout)
+  const o = JSON.parse(r.stdout.trim().split('\n').pop())
+  assert.equal(o.run_id, 'wf_replay-1'); assert.equal(o.settled, 2); assert.deepEqual(o.unmatched, ['gate:validate: invalid frontmatter']); assert.equal(o.recorded, true)
+  const read1 = (f) => fs.readFileSync(path.join(dir, '.claude', 'reviewer', f), 'utf8').trim().split('\n').map((x) => JSON.parse(x))
+  const written = read1('history.jsonl')
+  const owner = written.find((x) => /No rollback owner/.test(x.title))
+  assert.equal(owner.outcome, 'accepted'); assert.equal(owner.note, 'owned by platform')
+  assert.equal(written.find((x) => /Typo/.test(x.title)).outcome, 'fixed')
+  assert.ok(written.every((x) => x.run_id === 'wf_replay-1'), 'every history row carries the run id')
+  const [run] = read1('runs.jsonl')
+  assert.equal(run.run_id, 'wf_replay-1'); assert.equal(run.tokens, 4242); assert.equal(run.agents, 13)
+  assert.deepEqual(run.answers, { fix: 0, accept: 1, defer: 1 }); assert.deepEqual(run.engines_down, ['codex'])
 })
 test('history v3: orchestrators write outcomes.json from the fixer result and log with --outcomes; -c route and spec-dual carry outcome', () => {
   for (const f of ['agents/spec-orchestrator.md', 'agents/result-fix-orchestrator.md']) {

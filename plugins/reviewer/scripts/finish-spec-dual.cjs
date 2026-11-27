@@ -1,0 +1,97 @@
+#!/usr/bin/env node
+'use strict'
+// Step 6 of /reviewer:spec-dual in one call. One heredoc, one Bash call, no shell variable shared between calls (the Bash tool
+// does not keep any), in this order:
+//   1. apply-answers.cjs   settle the human's Step 5 answers onto the workflow history (by root, across rounds)
+//   2. fold-findings.cjs   one entry per defect, for each round
+//   3. log-findings.cjs    append that round to history.jsonl, every row carrying the run id
+//   4. record-run.cjs      append one row for the run to runs.jsonl
+//
+//   node finish-spec-dual.cjs --change <change> [--run-id <id>] < { "history": [...], "answers": [...], "result": {...} }
+//
+// result: { ready, enginesClean, reason?, rounds, fixRounds, needsHuman (a count) }, the Workflow result without its history.
+// --run-id: the Workflow's runId (wf_...); blank or missing makes sd-<utc>-<6 hex>, the same for every row of the run.
+// stdout: { run_id, settled, unmatched, rounds: [{round, ok, logged?, error?}], recorded, recordError?, warnings }
+// Best-effort, never silent: a step that fails is reported and the next one still runs. The exit code is 1 when anything failed
+// or when an answer could not be applied, 0 otherwise (an answer for a gate regression that matches no row is only a warning).
+
+const fs = require('fs')
+const os = require('os')
+const path = require('path')
+const crypto = require('crypto')
+const { spawnSync } = require('child_process')
+
+const step = (script, args, input) => spawnSync(process.execPath, [path.join(__dirname, script), ...args], { input, encoding: 'utf8', env: process.env })
+const firstLine = (s) => String(s || '').trim().split('\n')[0] || ''
+const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')
+
+function parseArgs(argv) {
+  const o = { change: null, runId: '' }
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--change') o.change = argv[++i]
+    else if (argv[i] === '--run-id') o.runId = String(argv[++i] ?? '').trim()
+    else throw new Error(`unknown argument: ${argv[i]}`)
+  }
+  if (!o.change || !String(o.change).trim()) throw new Error('--change is required')
+  return o
+}
+
+function finish(o, input) {
+  if (!input || typeof input !== 'object' || !Array.isArray(input.history)) throw new Error('stdin must be {"history": [...], "answers": [...], "result": {...}}')
+  const answers = Array.isArray(input.answers) ? input.answers : []
+  const runId = o.runId || `sd-${stamp()}-${crypto.randomBytes(3).toString('hex')}`
+  const out = { run_id: runId, settled: 0, unmatched: [], rounds: [], recorded: false, warnings: [] }
+  let failed = false
+
+  // 1. settle. A malformed answer must not stop the logging: say so, and log with the workflow's own outcomes.
+  let a = step('apply-answers.cjs', [], JSON.stringify({ history: input.history, answers }))
+  if (a.status !== 0) {
+    out.warnings.push(`answers were not applied: ${firstLine(a.stderr)}`)
+    failed = true
+    a = step('apply-answers.cjs', [], JSON.stringify({ history: input.history, answers: [] }))
+    if (a.status !== 0) throw new Error(`history could not be read: ${firstLine(a.stderr)}`)
+  } else {
+    for (const w of String(a.stderr).trim().split('\n').filter(Boolean)) out.warnings.push(w.replace(/^apply-answers: /, ''))
+  }
+  const applied = JSON.parse(a.stdout)
+  out.settled = applied.settled; out.unmatched = applied.unmatched || []
+
+  // 2 and 3. fold, then log, one round at a time; a round that fails does not stop the others
+  applied.history.forEach((row, i) => {
+    const findings = Array.isArray(row.findings) ? row.findings : []
+    if (!findings.length) return
+    const round = Number.isInteger(row.round) && row.round >= 1 ? row.round : i + 1
+    const f = step('fold-findings.cjs', [], JSON.stringify(findings))
+    if (f.status !== 0) { out.rounds.push({ round, ok: false, error: `fold: ${firstLine(f.stderr)}` }); failed = true; return }
+    const l = step('log-findings.cjs', ['--change', o.change, '--source', 'spec-dual', '--round', String(round), '--run-id', runId], JSON.stringify(JSON.parse(f.stdout).findings))
+    if (l.status !== 0) { out.rounds.push({ round, ok: false, error: firstLine(l.stderr) || 'log-findings failed' }); failed = true; return }
+    const m = /logged (\d+)/.exec(l.stdout)
+    out.rounds.push({ round, ok: true, logged: m ? Number(m[1]) : null })
+  })
+
+  // 4. the run itself
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'finish-spec-dual-'))
+  try {
+    const file = path.join(dir, 'applied.json')
+    fs.writeFileSync(file, JSON.stringify(applied))
+    const r = step('record-run.cjs', ['--change', o.change, '--run-id', runId, '--applied', file], JSON.stringify({ ...(input.result || {}), answers }))
+    const errLines = String(r.stderr).split('\n').map((x) => x.trim()).filter(Boolean)
+    const note = errLines.find((x) => /no runtime record/.test(x))
+    if (note) out.warnings.push(note.replace(/^record-run: /, ''))
+    if (r.status === 0) out.recorded = true
+    else { out.recordError = (errLines.filter((x) => x !== note).pop() || 'record-run failed').replace(/^record-run: /, ''); failed = true }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  return { out, failed }
+}
+
+if (require.main === module) {
+  let o
+  try { o = parseArgs(process.argv.slice(2)) } catch (e) { process.stderr.write(`finish-spec-dual: ${e.message}\n`); process.exit(1) }
+  let input
+  try { input = JSON.parse(fs.readFileSync(0, 'utf8')) } catch (e) { process.stderr.write(`finish-spec-dual: stdin is not JSON: ${e.message}\n`); process.exit(1) }
+  let res
+  try { res = finish(o, input) } catch (e) { process.stderr.write(`finish-spec-dual: ${e.message}\n`); process.exit(1) }
+  process.stdout.write(JSON.stringify(res.out) + '\n')
+  process.exit(res.failed ? 1 : 0)
+}
+module.exports = { finish }

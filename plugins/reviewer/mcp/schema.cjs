@@ -91,6 +91,9 @@ function checkShape(value, schema, path, out) {
   if (schema.minLength !== undefined && typeof value === 'string' && value.length < schema.minLength) {
     out.push(schema.minLength === 1 ? `${path}: must not be empty` : `${path}: must be at least ${schema.minLength} characters`)
   }
+  if (schema.maxLength !== undefined && typeof value === 'string' && value.length > schema.maxLength) {
+    out.push(`${path}: must be at most ${schema.maxLength} characters`)
+  }
   if (schema.minItems !== undefined && Array.isArray(value) && value.length < schema.minItems) {
     out.push(`${path}: must have at least ${schema.minItems} item(s)`)
   }
@@ -209,9 +212,10 @@ const HISTORY_LOCATION = {
   additionalProperties: false,
 }
 // What became of the finding: open (reported, not acted on), fixed (the fixer applied it), escalated
-// (handed to a human), dismissed (judged not real / out of scope), residual (still open when the loop
-// ended), unknown (migrated or logged without a fix loop's result).
-const OUTCOMES = ['open', 'fixed', 'escalated', 'dismissed', 'residual', 'unknown']
+// (handed to a human), dismissed (judged not real / out of scope), accepted (a real issue the human
+// chose to live with), residual (still open when the loop ended), unknown (migrated or logged without
+// a fix loop's result).
+const OUTCOMES = ['open', 'fixed', 'escalated', 'dismissed', 'accepted', 'residual', 'unknown']
 const HISTORY_ROW = {
   type: 'object',
   properties: {
@@ -230,6 +234,7 @@ const HISTORY_ROW = {
     locations: { type: 'array', items: HISTORY_LOCATION, minItems: 1 },
     pattern: { type: ['string', 'null'] },
     outcome: { type: 'string', enum: OUTCOMES },
+    note: { type: 'string', maxLength: 200 },          // optional one-line reason for a human decision
   },
   required: ['v', 'ts', 'change', 'source', 'round', 'run_id', 'engine', 'engines', 'severity', 'category', 'title', 'location', 'locations', 'pattern', 'outcome'],
   additionalProperties: false,
