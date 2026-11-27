@@ -63,3 +63,23 @@ test('--set over several rows (with or without --title) is refused unless --all-
   const none = run(['--list'], dir)
   assert.equal(none.status, 1); assert.match(none.stderr, /--run-id or --change/)
 })
+test('a filter that matches no row is an error that names the filter, for --list and --set; matched-but-already-settled stays a success', () => {
+  const { dir, history } = repo()
+  const bytes = fs.readFileSync(history)
+  // short change id: the stored id is openspec/changes/x; nothing equals "x" exactly
+  const shortList = run(['--change', 'x', '--list'], dir)
+  assert.equal(shortList.status, 1, 'a --change that matches nothing must not exit 0'); assert.equal(shortList.stdout, '')
+  assert.match(shortList.stderr, /no rows match --change "x"/i)
+  assert.match(shortList.stderr, /openspec\/changes\/x/, 'suggests the stored id whose last segment equals the short name')
+  const shortSet = run(['--change', 'x', '--set', 'fixed'], dir)
+  assert.equal(shortSet.status, 1); assert.match(shortSet.stderr, /no rows match --change "x"/i)
+  const noRun = run(['--run-id', 'nope', '--list'], dir)
+  assert.equal(noRun.status, 1); assert.match(noRun.stderr, /no rows match --run-id "nope"/i)
+  // the change exists but the title filter empties the result: the message names --title, not --change
+  const noTitle = run(['--change', 'openspec/changes/x', '--title', 'zzz-nothing', '--set', 'fixed'], dir)
+  assert.equal(noTitle.status, 1); assert.match(noTitle.stderr, /--title "zzz-nothing"/); assert.doesNotMatch(noTitle.stderr, /no rows match --change/i)
+  assert.ok(bytes.equals(fs.readFileSync(history)), 'an empty match writes nothing')
+  // matched but already settled: still exit 0 (the existing contract)
+  const settled = run(['--run-id', 'r1', '--title', 'Stale path', '--set', 'dismissed'], dir)
+  assert.equal(settled.status, 0, settled.stderr); assert.match(settled.stdout, /settled 0 row\(s\)/)
+})

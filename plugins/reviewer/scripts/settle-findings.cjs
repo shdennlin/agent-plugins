@@ -53,8 +53,26 @@ function main(argv) {
     if (o.title && !String(r.title ?? '').toLowerCase().includes(o.title)) return
     matches.push(i)
   })
+  if (matches.length === 0) {
+    // an empty result is an error, never a silent success: say which filter emptied it
+    const byBase = (r) => !(o.runId && r.run_id !== o.runId) && !(o.change && normalizeChange(r.change) !== o.change)
+    const baseHit = parsed.some((r) => r && byBase(r))
+    let msg
+    if (o.title && baseHit) msg = `no rows match --title ${JSON.stringify(o.title)} (the --run-id/--change filter matched rows, the title filter emptied the result)`
+    else {
+      const which = o.runId && !parsed.some((r) => r && r.run_id === o.runId) ? `--run-id ${JSON.stringify(o.runId)}` : `--change ${JSON.stringify(o.change)}`
+      msg = `no rows match ${which}`
+      if (o.change) {
+        const stored = [...new Set(parsed.filter(Boolean).map((r) => normalizeChange(r.change)))]
+        const near = stored.filter((c) => c.split('/').pop() === o.change.split('/').pop() || c.endsWith('/' + o.change)).slice(0, 5)
+        if (near.length) msg += `; --change is matched whole, did you mean: ${near.join(', ')}`
+      }
+    }
+    process.stderr.write(`settle-findings: ${msg}\n`)
+    return 1
+  }
   if (o.list) {
-    process.stdout.write(matches.map((i, k) => fmt(parsed[i], k + 1)).join('\n') + (matches.length ? '\n' : ''))
+    process.stdout.write(matches.map((i, k) => fmt(parsed[i], k + 1)).join('\n') + '\n')
     return 0
   }
   if (matches.length > 1 && !o.all) {
