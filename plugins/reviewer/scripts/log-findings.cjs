@@ -26,7 +26,8 @@ JSON
 engine: claude | codex | code-review | spectra-review | other:<skill> (unknown names become other:<name>;
 missing → claude for spec/result). Defaults: engines=[engine],
 locations=[location] (each parsed into {path, line|endLine|symbol|section|raw}), pattern=null,
-run_id from --run-id (else the row's, else null), outcome from the row, else --outcomes, else --outcome, else unknown.`
+run_id from --run-id (else the row's, else null), outcome from the row, else --outcomes, else --outcome, else unknown.
+note (optional): one line, at most 200 characters, the reason for a human decision; blank or missing writes no key.`
 }
 
 function gitRoot(cwd) {
@@ -78,6 +79,14 @@ function outcomeFor(row, o) {
   return o.outcome
 }
 
+// The optional one-line reason for a human decision: kept trimmed; null, blank or missing writes no key at all, so a row
+// without a note has the same shape as every row written before notes existed. A wrong type reaches validation.
+function noteOf(row) {
+  if (row.note === undefined || row.note === null) return {}
+  const note = typeof row.note === 'string' ? row.note.trim() : row.note
+  return note === '' ? {} : { note }
+}
+
 // Complete one partial row into a v3 row (normalization only; validation happens afterwards).
 function completeRow(r, o, ts) {
   const row = r && typeof r === 'object' && !Array.isArray(r) ? r : {}
@@ -94,6 +103,7 @@ function completeRow(r, o, ts) {
     locations: locs.map((l) => (l && typeof l === 'object' && !Array.isArray(l) ? l : parseLocation(l))),
     pattern: typeof row.pattern === 'string' && row.pattern.trim() ? row.pattern : null,
     outcome: outcomeFor(row, o),
+    ...noteOf(row),
   }
 }
 

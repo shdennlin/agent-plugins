@@ -98,3 +98,22 @@ test('outcome: default unknown, --outcome sets the batch default, a row\'s own o
   const bad = run(CJS, ['--change', 'x', '--source', 'result', '--outcome', 'done'], JSON.stringify([good()]), dir)
   assert.equal(bad.status, 1); assert.match(bad.stderr, /--outcome/)
 })
+test('note: a one-line reason is kept (trimmed); a blank or missing note writes no note key; root from the workflow is dropped, not rejected', () => {
+  const { dir, history } = repo()
+  const r = run(CJS, ['--change', 'x', '--source', 'spec-dual'], JSON.stringify([
+    good({ title: 'A', outcome: 'accepted', note: '  owned by platform  ', root: 'R1-4' }),
+    good({ title: 'B', outcome: 'fixed', note: '   ' }),
+    good({ title: 'C', outcome: 'fixed' }),
+  ]), dir)
+  assert.equal(r.status, 0, r.stderr)
+  const [a, b, c] = rows(history)
+  assert.equal(a.note, 'owned by platform'); assert.equal(a.outcome, 'accepted'); assert.equal(a.root, undefined, 'root never reaches history.jsonl')
+  assert.ok(!('note' in b) && !('note' in c), 'no note key unless there is a note, so older rows and new rows without a note are identical in shape')
+})
+test('note: a note over 200 characters or not a string makes that row invalid, named and dropped like any invalid row', () => {
+  const { dir, history } = repo()
+  const r = run(CJS, ['--change', 'x', '--source', 'spec-dual'], JSON.stringify([good({ title: 'ok' }), good({ title: 'long', note: 'x'.repeat(201) }), good({ title: 'num', note: 42 })]), dir)
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(rows(history).length, 1); assert.equal(rows(history)[0].title, 'ok')
+  assert.match(r.stderr + r.stdout, /note/)
+})
