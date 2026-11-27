@@ -157,8 +157,17 @@ Retain `history` for Step 6 (history logging).
 If `needsHuman` is non-empty (then `ready` is false unless every entry is LOW), these are blockers the fixer would not or could not resolve on its own —
 they need the user's judgement. The Workflow runs autonomously in the background and cannot
 pause to ask, so resolve them HERE: present them with AskUserQuestion (one per finding, or
-grouped if few), each showing its `id`, severity, location, which engine(s) saw it (`seenBy`), the rationale, and the fixer's `disposition` + `reason` (out-of-scope / contradicts-spec / new-mechanism / bogus / gate-regression / stale), then ask how to handle each (fix a specific way / accept as-is / defer). Apply the
-chosen fixes — and if changes were made, offer to re-run `/reviewer:spec-dual` to confirm.
+grouped if few), each showing its `id`, severity, location, which engine(s) saw it (`seenBy`), the rationale, and the fixer's `disposition` + `reason` (out-of-scope / contradicts-spec / new-mechanism / bogus / gate-regression / stale), then ask how to handle each (fix a specific way / accept as-is / defer). Record every answer as
+`{ "id": <the needsHuman id>, "answer": <fix | accept | defer> }`: the id is the finding's root, which every `history` row of that issue
+also carries. The answer is `fix`, `accept` or `defer`:
+- `fix`: apply the chosen fix, and record `fix` only for a fix you actually applied (otherwise record `defer`). It logs as `fixed`.
+- `accept`: a real issue the user chose to live with. It logs as `accepted`, never as `residual` (`residual` only means "still open when the loop ended").
+- `defer`: the finding stays `escalated`, because it is still waiting for the user.
+
+If the user gives a reason in their own words, add it as `"note"` (one line, at most 200 characters); never ask a second question just for a note.
+If changes were made, offer to re-run `/reviewer:spec-dual` to confirm.
+
+Retain `history` and `answers` for Step 6. When nothing was in `needsHuman`, `answers` is `[]`.
 
 ### Step 6: Log findings history (best-effort)
 
@@ -166,17 +175,35 @@ Persist EVERY review round for the rules-harvest loop (`/reviewer:init --from-hi
 problems found and fixed in round 1 are the ones most worth turning into rules, so logging only
 the post-fix residue would lose them. The Workflow result's `history[]` has one row per review
 round, each with `round` and `findings` (that round's union: `title`, `location`, `severity`,
-`category`, `engine`, `engines`, `pattern` when a reviewer gave one). For each row whose `findings`
-is non-empty, fold the union first (one entry per defect: two engines naming one issue at one
-location, or sharing a `pattern`, become one row with both engines), then log it with that row's round.
+`category`, `engine`, `engines`, `pattern` when a reviewer gave one, `outcome`, and `root`).
 Every finding names one file in a parseable form (the logging script turns it into structured locations) and already carries its `outcome` from the workflow (`fixed`: the fixer applied it that
-round; `escalated`: rejected by the fixer or stale, in the human's hands; `residual`: still open when
-the loop ended; `open`: not sent to that round's fixer) — pass it through unchanged.
+round; `escalated`: rejected by the fixer or stale, in the human's hands until the user answers at Step 5; `residual`: still open when
+the loop ended; `open`: not sent to that round's fixer).
+
+The workflow stamps `escalated` on a finding before it can ask anyone, and the logging script keeps a row's own outcome, so the user's
+answers must be applied BEFORE folding and logging. Without this step the answer given at Step 5 never reaches the log.
+
+1. **Settle the answers.** `apply-answers.cjs` takes the whole `history` and the `answers` and settles every `escalated` or `open` row
+   of an answered root, in every round (a re-reported issue leaves one row per round): `fix` becomes `fixed`, `accept` becomes `accepted`,
+   `defer` stays `escalated`, and a `note` goes onto the settled rows. Rows already settled are left alone. It prints `{ history, settled, left }`;
+   report `settled` in one line. Put the Workflow's `history` and your `answers` in one JSON object, `{ "history": ..., "answers": ... }`:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/fold-findings.cjs" <<'FINDINGS_JSON' | node -e 'const o=JSON.parse(require("fs").readFileSync(0,"utf8"));process.stdout.write(JSON.stringify(o.findings))' | node "${CLAUDE_PLUGIN_ROOT}/scripts/log-findings.cjs" --change "<change>" --source spec-dual --round <n>
-<history[n-1].findings as a JSON array>
-FINDINGS_JSON
+APPLIED="$(mktemp)"
+node "${CLAUDE_PLUGIN_ROOT}/scripts/apply-answers.cjs" <<'ANSWERS_JSON' > "$APPLIED"
+<history and answers as one JSON object>
+ANSWERS_JSON
+```
+
+   If it exits non-zero, say so in one line with its message, then run it again with `"answers": []` so the rows are still logged with the
+   Workflow's outcomes, and say the answers were not applied.
+
+2. **Fold, then log, one round at a time.** For each `history` row whose `findings` is non-empty, take that round's findings from the settled
+   history, fold the union (one entry per defect: two engines naming one issue at one location, or sharing a `pattern`, become one row with
+   both engines), then log it with that row's round:
+
+```bash
+node -e 'const o=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(JSON.stringify(o.history[Number(process.argv[2])-1].findings))' "$APPLIED" <n> | node "${CLAUDE_PLUGIN_ROOT}/scripts/fold-findings.cjs" | node -e 'const o=JSON.parse(require("fs").readFileSync(0,"utf8"));process.stdout.write(JSON.stringify(o.findings))' | node "${CLAUDE_PLUGIN_ROOT}/scripts/log-findings.cjs" --change "<change>" --source spec-dual --round <n>
 ```
 
 The script auto-detects the target file (`openspec/reviews/history.jsonl` in Spectra repos,
@@ -185,5 +212,5 @@ mention it in one line and continue — a logging failure MUST NOT fail
 or repeat the review.
 
 Findings include `category`, `engine` (`claude` or `codex`), `engines` (both engines when both raised it),
-`pattern` and `outcome` — pass them through unchanged; the fold unions `engines` (an escalated member keeps the
-row escalated) and the logging script persists the rows.
+`pattern` and `outcome` — pass them through unchanged; `root` is workflow data and is dropped when logging, a `note` is kept. The fold unions
+`engines` (a member still `escalated` keeps the whole row escalated) and the logging script persists the rows.

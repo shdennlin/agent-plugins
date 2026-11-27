@@ -595,7 +595,7 @@
           <tr><td><code>engine</code> / <code>engines[]</code></td><td>claude · codex · code-review · spectra-review · other:&lt;skill&gt;</td><td>封閉字彙；同意 = engines 列兩個</td></tr>
           <tr><td><code>pattern</code></td><td>最短識別構造的字面或 null</td><td>reviewer 給，merge 用來 fold</td></tr>
           <tr><td><code>locations[]</code></td><td><code>{path, line?, endLine?, symbol?, section?, raw?}</code></td><td>parseLocation：<code>a.py:12</code>、<code>a.py:12-20</code>、<code>a.py:fn</code>、<code>design.md §3</code></td></tr>
-          <tr><td><code>outcome</code></td><td>open · fixed · escalated · dismissed · accepted · residual · unknown</td><td>fixer 的 FIXER-RESULT → outcomes.json；查證員 refuted → dismissed；遷移列 = unknown；人裁完用 <code>settle-findings.cjs</code> 改 escalated</td></tr>
+          <tr><td><code>outcome</code></td><td>open · fixed · escalated · dismissed · accepted · residual · unknown</td><td>fixer 的 FIXER-RESULT → outcomes.json；查證員 refuted → dismissed；遷移列 = unknown；spec-dual 的 Step 5 答案由 <code>apply-answers.cjs</code> 在記錄前結算;舊列與其他指令的列,人裁完用 <code>settle-findings.cjs</code> 改 escalated</td></tr>
         </table>
       </div>
       <div>

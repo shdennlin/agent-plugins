@@ -254,6 +254,41 @@ test('spec-dual folds each round through fold-findings.cjs before logging with l
   const sd = read('commands/spec-dual.md')
   assert.match(sd, /fold-findings\.cjs/); assert.match(sd, /log-findings\.cjs/); assert.ok(!sd.includes('log-findings.sh'))
 })
+test('spec-dual Step 5 records each human answer as fix|accept|defer keyed by the needsHuman id; Step 6 settles it, then folds, then logs', () => {
+  const sd = read('commands/spec-dual.md')
+  const s5 = sd.slice(sd.indexOf('### Step 5'), sd.indexOf('### Step 6'))
+  const s6 = sd.slice(sd.indexOf('### Step 6'))
+  assert.match(s5, /answers/); assert.match(s5, /`fix`, `accept` or `defer`/); assert.match(s5, /Retain `history` and `answers` for Step 6/)
+  const a = s6.indexOf('apply-answers.cjs'), f = s6.indexOf('fold-findings.cjs'), l = s6.indexOf('log-findings.cjs')
+  assert.ok(a !== -1 && a < f && f < l, 'Step 6 runs apply-answers.cjs, then fold-findings.cjs, then log-findings.cjs')
+  assert.match(s6, /`accepted`/)
+  assert.ok(!/`open`: not sent to that round's fixer\) — pass it through unchanged/.test(s6), 'the old "pass the outcome through unchanged" instruction is gone: the answer settles it')
+})
+test('replaying the Step 6 commands on a workflow history writes the answered finding to history.jsonl as accepted, with its note', () => {
+  const { spawnSync } = require('child_process')
+  const os = require('os')
+  const sd = read('commands/spec-dual.md')
+  const blocks = [...sd.slice(sd.indexOf('### Step 6')).matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1])
+  assert.equal(blocks.length, 2, 'Step 6 has two bash blocks: settle the answers, then fold and log a round')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sd-replay-'))
+  spawnSync('git', ['init', '-q'], { cwd: dir })
+  const F = (title, root, outcome, extra = {}) => ({ title, location: 'design.md §3', severity: 'HIGH', category: 'design', engine: 'claude', engines: ['claude'], outcome, root, ...extra })
+  const payload = JSON.stringify({
+    history: [
+      { round: 1, findings: [F('No rollback owner named', 'R1-1', 'escalated'), F('Typo in heading', 'R1-2', 'fixed', { location: 'proposal.md §1' })] },
+      { round: 2, findings: [F('Rollback owner undefined in tasks', 'R1-1', 'escalated', { location: 'tasks.md §2' })] },
+    ],
+    answers: [{ id: 'R1-1', answer: 'accept', note: 'owned by platform' }],
+  })
+  assert.ok(blocks[0].includes('<history and answers as one JSON object>'), 'the settle block says where the JSON goes')
+  const script = `set -e\nexport CLAUDE_PLUGIN_ROOT='${ROOT}'\n${blocks[0].replace('<history and answers as one JSON object>', payload)}\n${blocks[1].replace(/<n>/g, '1').replace(/<change>/g, 'openspec/changes/x')}\n`
+  const r = spawnSync('bash', ['-c', script], { cwd: dir, encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr + r.stdout)
+  const written = fs.readFileSync(path.join(dir, '.claude', 'reviewer', 'history.jsonl'), 'utf8').trim().split('\n').map((x) => JSON.parse(x))
+  const owner = written.find((x) => /No rollback owner/.test(x.title))
+  assert.equal(owner.outcome, 'accepted'); assert.equal(owner.note, 'owned by platform')
+  assert.equal(written.find((x) => /Typo/.test(x.title)).outcome, 'fixed')
+})
 test('history v3: orchestrators write outcomes.json from the fixer result and log with --outcomes; -c route and spec-dual carry outcome', () => {
   for (const f of ['agents/spec-orchestrator.md', 'agents/result-fix-orchestrator.md']) {
     const t = read(f); assert.match(t, /outcomes\.json/, f); assert.match(t, /--outcomes/, f); assert.match(t, /escalated/, f)
