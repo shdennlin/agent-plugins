@@ -53,8 +53,9 @@ What it does:
   With --from-history, reads the review findings history (openspec/reviews/history.jsonl
   or .claude/reviewer/history.jsonl), clusters findings that recur across 2+ changes into
   candidate rules, asks you to confirm each, and injects only the confirmed ones.
-  Rows whose outcome is dismissed were refuted by verification or by you and never become
-  rules; rows still escalated are decisions waiting on a human, listed separately.
+  Rows whose outcome is dismissed or accepted were already decided by you (refuted by
+  verification or by you, or a real issue you chose to live with) and never become rules;
+  rows still escalated are decisions waiting on a human, listed separately.
   The same pass flags existing rules for retirement (finding class never seen in history,
   or superseded by a new rule) — removals are confirmed separately before applying.
 
@@ -80,8 +81,11 @@ When from_history is true, do NOT use the static template. Instead:
    `history_path` (resolved against the git root, never the cwd). If it does not exist, tell the user
    "No review history found — run /reviewer:spec, /reviewer:result, or /reviewer:spec-dual first"
    and STOP.
-2. **Cluster**: parse the JSONL lines. Group findings that describe the same recurring problem
-   (same `category` plus overlapping title keywords — use judgment, not exact match).
+2. **Cluster**: parse the JSONL lines, and set rows aside by `outcome` first: rows whose outcome is `dismissed` or `accepted`
+   (refuted by verification or by you, or a real issue the user chose to live with) never become rules,
+   because the user already decided them, and a rule saying "must fix" would contradict that. Rows still `escalated`
+   are decisions waiting on a human: list them in the report separately. Then group findings that describe the same
+   recurring problem (same `category` plus overlapping title keywords — use judgment, not exact match).
 3. **Filter**: keep only groups whose findings span **2 or more distinct `change` values** —
    a finding seen in one change is an incident; seen across changes it is systemic.
 4. **Draft rules**: for each kept group, write ONE imperative one-line rule in the style of

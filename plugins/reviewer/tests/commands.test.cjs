@@ -289,6 +289,15 @@ test('replaying the Step 6 commands on a workflow history writes the answered fi
   assert.equal(owner.outcome, 'accepted'); assert.equal(owner.note, 'owned by platform')
   assert.equal(written.find((x) => /Typo/.test(x.title)).outcome, 'fixed')
 })
+test('init --from-history sets dismissed and accepted rows aside before clustering (the user already decided) and lists escalated ones separately', () => {
+  const t = body('init.md')
+  const step = t.slice(t.indexOf('### Step 2b'), t.indexOf('### Step 2c'))
+  assert.match(step, /rows whose outcome is `dismissed` or `accepted`/, 'the step itself filters by outcome, not only the help text')
+  assert.match(step, /never become rules/); assert.match(step, /`escalated`[^.]*separately/)
+  assert.ok(step.indexOf('`accepted`') < step.indexOf('group findings'), 'rows are set aside before findings are grouped')
+  const help = t.slice(t.indexOf('With --from-history, reads'), t.indexOf('The same pass flags'))
+  assert.match(help, /dismissed or accepted/)
+})
 test('history v3: orchestrators write outcomes.json from the fixer result and log with --outcomes; -c route and spec-dual carry outcome', () => {
   for (const f of ['agents/spec-orchestrator.md', 'agents/result-fix-orchestrator.md']) {
     const t = read(f); assert.match(t, /outcomes\.json/, f); assert.match(t, /--outcomes/, f); assert.match(t, /escalated/, f)
