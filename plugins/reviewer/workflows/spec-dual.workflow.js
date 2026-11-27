@@ -371,7 +371,7 @@ const engineTag = (cat, f) => {
 }
 // history v3: every row carries an outcome — open until the fixer applies it (fixed), the human gets it
 // (escalated), or the loop ends with it still open (residual). Rows stay index-aligned with cat.all.
-const historyFinding = (cat, f) => ({ title: f.title, location: f.location, severity: f.severity, category: f.category || '', ...(typeof f.pattern === 'string' && f.pattern ? { pattern: f.pattern } : {}), ...engineTag(cat, f), outcome: 'open' })
+const historyFinding = (cat, f) => ({ title: f.title, location: f.location, severity: f.severity, category: f.category || '', ...(typeof f.pattern === 'string' && f.pattern ? { pattern: f.pattern } : {}), ...engineTag(cat, f), root: f.root, outcome: 'open' })
 const markOutcome = (row, cat, f, outcome) => { const i = cat.all.indexOf(f); if (i !== -1 && row.findings[i]) row.findings[i].outcome = outcome }
 const markFixResult = (row, cat, ordered, fixResult) => {
   if (!fixResult || fixResult.down || fixResult.suspect) return

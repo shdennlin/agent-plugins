@@ -316,6 +316,8 @@ if (scenario === 'reraise') {
   const r2 = claudeCalls(2)[0]
   assert(/R1-1\b.*out-of-scope/.test(r2?.prompt || ''), 'round-2 review prompt lists R1-1 with its escalated status')
   assert(result.history[1].linked === 1, 'history row counts priorId-linked findings (got ' + result.history[1].linked + ')')
+  assert(result.history[0].findings.some(f => f.root === 'R1-1') && result.history[1].findings.some(f => f.root === 'R1-1'), 'a re-raised finding keeps the root of its first appearance in every round')
+  assert(result.needsHuman.every(h => result.history.some(row => row.findings.some(f => f.root === h.id))), 'every needsHuman id is the root of some history finding')
 }
 if (scenario === 'reraisecodex') {
   const labels = calls.map(c => c.label)
@@ -459,6 +461,8 @@ if (scenario === 'fanout') {
   const o2 = Object.fromEntries(result.history[1].findings.map(f => [f.title, f.outcome]))
   assert(o2['Task 7 lacks done criteria'] === 'fixed', 'the clearing round LOW fixed by fix-low logs fixed (got ' + JSON.stringify(o2) + ')')
   for (const h of result.history) for (const f of h.findings) assert(['open', 'fixed', 'escalated', 'residual'].includes(f.outcome), 'every history finding carries an outcome')
+  // the root (first id of a re-raised issue) travels with every history finding so a human answer can reach all its rows
+  for (const h of result.history) for (const f of h.findings) assert(typeof f.root === 'string' && /^R\d+-\d+$/.test(f.root), 'every history finding carries its root (got ' + JSON.stringify(f.root) + ')')
   // batch G: one parseable location per finding, enforced by the FINDINGS schema regex
   const locPat = (src.match(/location:\s*\{ type: 'string', pattern: '((?:[^'\\]|\\.)*)'/) || [])[1]
   assert(typeof locPat === 'string', 'FINDINGS.location carries a pattern regex')
