@@ -58,17 +58,42 @@ test('a row of the answered root that is already settled (fixed in an earlier ro
   assert.equal(o.settled, 1)
 })
 
-test('an answer that reaches no row, a bad answer, a bad note or unreadable input is an error and writes nothing to stdout', () => {
-  const unknown = run({ history: history(), answers: [{ id: 'R9-9', answer: 'accept' }] })
-  assert.equal(unknown.status, 1); assert.equal(unknown.stdout, ''); assert.match(unknown.stderr, /R9-9/)
+test('an answer that reaches no row (a gate-regression id is not a finding root) is reported, not fatal: the other answers still settle', () => {
+  const r = run({ history: history(), answers: [{ id: 'gate:validate: invalid frontmatter', answer: 'defer' }, { id: 'R1-1', answer: 'accept' }, { id: 'R9-9', answer: 'fix' }] })
+  assert.equal(r.status, 0, r.stderr)
+  const o = out(r)
+  assert.deepEqual(o.unmatched, ['gate:validate: invalid frontmatter', 'R9-9'])
+  assert.equal(o.settled, 2); assert.deepEqual(o.history[0].findings.map((f) => f.outcome), ['accepted', 'escalated', 'fixed'])
+  assert.match(r.stderr, /gate:validate: invalid frontmatter/); assert.match(r.stderr, /R9-9/)
+  const none = out(run({ history: history(), answers: [] }))
+  assert.deepEqual(none.unmatched, [], 'no answers, nothing unmatched')
+})
+
+test('a history without any root (an older workflow) settles nothing and reports every answer as unmatched instead of failing', () => {
+  const r = run({ history: [{ round: 1, findings: [{ ...F('x', 'R1-1', 'escalated'), root: undefined }] }], answers: [{ id: 'R1-1', answer: 'accept' }] })
+  assert.equal(r.status, 0, r.stderr)
+  const o = out(r)
+  assert.deepEqual(o.unmatched, ['R1-1']); assert.equal(o.settled, 0); assert.equal(o.history[0].findings[0].outcome, 'escalated')
+})
+
+test('a note over 200 characters is cut to 200 (ending in an ellipsis) and reported, so one long note cannot discard the answers', () => {
+  const r = run({ history: history(), answers: [{ id: 'R1-1', answer: 'accept', note: 'x'.repeat(300) }] })
+  assert.equal(r.status, 0, r.stderr)
+  const n = out(r).history[0].findings[0].note
+  assert.equal(n.length, 200); assert.ok(n.endsWith('…')); assert.match(r.stderr, /R1-1/); assert.match(r.stderr, /note/)
+  const ok = out(run({ history: history(), answers: [{ id: 'R1-1', answer: 'accept', note: 'y'.repeat(200) }] })).history[0].findings[0].note
+  assert.equal(ok.length, 200); assert.ok(!ok.endsWith('…'), 'a note of exactly 200 characters is kept as is')
+})
+
+test('a malformed answer is still an error and writes nothing to stdout: a bad answer value, a non-string note, a missing id, unreadable input', () => {
   const bad = run({ history: history(), answers: [{ id: 'R1-1', answer: 'maybe' }] })
   assert.equal(bad.status, 1); assert.equal(bad.stdout, ''); assert.match(bad.stderr, /fix, accept, defer/)
   const note = run({ history: history(), answers: [{ id: 'R1-1', answer: 'accept', note: 42 }] })
   assert.equal(note.status, 1); assert.match(note.stderr, /note/)
+  const noId = run({ history: history(), answers: [{ answer: 'accept' }] })
+  assert.equal(noId.status, 1); assert.match(noId.stderr, /id/)
   const junk = run('not json')
   assert.equal(junk.status, 1); assert.equal(junk.stdout, '')
-  const noRoot = run({ history: [{ round: 1, findings: [{ ...F('x', 'R1-1', 'escalated'), root: undefined }] }], answers: [{ id: 'R1-1', answer: 'accept' }] })
-  assert.equal(noRoot.status, 1); assert.match(noRoot.stderr, /root/)
 })
 
 test('end to end: apply, then fold, then log: the human answer reaches history.jsonl as accepted and the row still validates', () => {

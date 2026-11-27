@@ -127,7 +127,7 @@ function parseArgs(argv) {
     }
     else if (a === '--source') o.source = argv[++i]
     else if (a === '--round') { const v = argv[++i]; if (!/^\d+$/.test(String(v))) throw new Error(`--round must be a positive integer (got ${JSON.stringify(v)})`); o.round = Number(v) }
-    else if (a === '--run-id') o.runId = argv[++i]
+    else if (a === '--run-id') { const v = argv[++i]; if (typeof v !== 'string' || !v.trim()) throw new Error('--run-id needs a value (got an empty or missing one)'); o.runId = v.trim() }
     else if (a === '-h' || a === '--help') { process.stdout.write(usage() + '\n'); process.exit(0) }
     else throw new Error(`unknown argument: ${a}`)
   }

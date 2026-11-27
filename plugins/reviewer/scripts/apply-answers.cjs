@@ -4,13 +4,14 @@
 //
 //   node apply-answers.cjs < { "history": [ {round, findings:[{..., outcome, root}]} ],
 //                             "answers": [ {id: <root>, answer: "fix"|"accept"|"defer", note?: "<one line>"} ] }
-//   → stdout { "history": [...], "settled": N, "left": N }
+//   → stdout { "history": [...], "settled": N, "left": N, "unmatched": [ids], "warnings": [...] }
 //
 // The spec-dual workflow stamps `escalated` on a finding before it can ask anyone, and log-findings keeps a
 // row's own outcome (`outcomeFor`), so the answer given at Step 5 never reached the log. Here an answer settles
 // every `escalated` or `open` row that shares its root (a re-reported issue leaves one row per round):
 //   fix → fixed, accept → accepted, defer → the row stays escalated (it is still in the human's hands).
-// Rows already settled are left alone. An answer that reaches no row is an error, not a silent no-op.
+// Rows already settled are left alone. An answer that reaches no row is reported in `unmatched` and on stderr, never silently
+// dropped and never fatal; a malformed answer is an error.
 
 const fs = require('fs')
 
@@ -25,20 +26,29 @@ function apply(input) {
     throw new Error('stdin must be {"history": [...], "answers": [...]}')
   }
   const rows = input.history.flatMap((h) => (Array.isArray(h && h.findings) ? h.findings : []))
-  if (input.answers.length && !rows.some((f) => typeof f.root === 'string' && f.root)) {
-    throw new Error('no history finding carries a root, so an answer cannot be matched (the workflow must put root on each history finding)')
-  }
+  const warnings = []
+  const unmatched = []
+  const answers = []
+  // A malformed answer is a bug in the caller and stays an error. An answer that reaches no row is not: a needsHuman entry
+  // is not always a finding (a gate regression is keyed by the gate, not by a root), and an older workflow sends no root at
+  // all. Those are reported, and the answers that do match still settle.
   for (const a of input.answers) {
     if (!a || typeof a.id !== 'string' || !a.id) throw new Error('every answer needs an id (the root of the finding)')
     if (!(a.answer in MAP)) throw new Error(`answer for ${a.id} must be one of: ${Object.keys(MAP).join(', ')} (got ${JSON.stringify(a.answer)})`)
-    if (a.note !== undefined && (typeof a.note !== 'string' || a.note.length > NOTE_MAX)) throw new Error(`note for ${a.id} must be a string of at most ${NOTE_MAX} characters`)
-    if (!rows.some((f) => f.root === a.id)) throw new Error(`answer for ${a.id} reaches no history finding`)
+    if (a.note !== undefined && typeof a.note !== 'string') throw new Error(`note for ${a.id} must be a string`)
+    let note = a.note
+    if (typeof note === 'string' && note.length > NOTE_MAX) {
+      note = note.slice(0, NOTE_MAX - 1) + '…'
+      warnings.push(`note for ${a.id} was longer than ${NOTE_MAX} characters and was cut`)
+    }
+    if (!rows.some((f) => f.root === a.id)) { unmatched.push(a.id); warnings.push(`answer for ${a.id} reaches no history finding (no row has that root)`); continue }
+    answers.push({ ...a, note })
   }
   let settled = 0, left = 0
   const history = input.history.map((h) => ({
     ...h,
     findings: (Array.isArray(h.findings) ? h.findings : []).map((f) => {
-      const a = input.answers.find((x) => x.id === f.root)
+      const a = answers.find((x) => x.id === f.root)
       if (!a) return f
       const to = MAP[a.answer]
       if (!to || !SETTLE_FROM.includes(f.outcome)) { left++; return f }
@@ -46,7 +56,7 @@ function apply(input) {
       return { ...f, outcome: to, ...(a.note !== undefined ? { note: a.note } : {}) }
     }),
   }))
-  return { history, settled, left }
+  return { history, settled, left, unmatched, warnings }
 }
 
 if (require.main === module) {
@@ -54,6 +64,7 @@ if (require.main === module) {
   try { input = JSON.parse(fs.readFileSync(0, 'utf8')) } catch (e) { fail(`stdin is not JSON: ${e.message}`) }
   let result
   try { result = apply(input) } catch (e) { fail(e.message) }
+  for (const w of result.warnings) process.stderr.write(`apply-answers: ${w}\n`)
   process.stdout.write(JSON.stringify(result) + '\n')
 }
 module.exports = { apply }

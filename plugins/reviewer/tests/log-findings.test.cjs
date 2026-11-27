@@ -117,3 +117,13 @@ test('note: a note over 200 characters or not a string makes that row invalid, n
   assert.equal(rows(history).length, 1); assert.equal(rows(history)[0].title, 'ok')
   assert.match(r.stderr + r.stdout, /note/)
 })
+test('--run-id must carry a value: an empty or missing one is an error, never a row with run_id ""', () => {
+  const { dir, history } = repo()
+  for (const args of [['--run-id', ''], ['--run-id', '   '], ['--run-id']]) {
+    const r = run(CJS, ['--change', 'x', '--source', 'spec-dual', ...args], JSON.stringify([good()]), dir)
+    assert.equal(r.status, 1, JSON.stringify(args)); assert.match(r.stderr, /--run-id/)
+  }
+  assert.ok(!fs.existsSync(history), 'nothing was written')
+  const ok = run(CJS, ['--change', 'x', '--source', 'spec-dual', '--run-id', 'wf_ok-1'], JSON.stringify([good()]), dir)
+  assert.equal(ok.status, 0, ok.stderr); assert.equal(rows(history)[0].run_id, 'wf_ok-1')
+})
