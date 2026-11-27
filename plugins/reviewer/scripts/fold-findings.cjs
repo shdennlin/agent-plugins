@@ -28,7 +28,7 @@ const pKey = (f) => { const k = typeof f.pattern === 'string' ? normKey(f.patter
 function foldKey(f) { return pKey(f) || tKey(f) }
 
 // outcome of a fold: a member in the human's hands keeps the row escalated; otherwise the worst member's
-const OUTCOME_RANK = ['escalated', 'fixed', 'residual', 'open', 'dismissed', 'unknown']
+const OUTCOME_RANK = ['escalated', 'fixed', 'accepted', 'residual', 'open', 'dismissed', 'unknown']
 const outcomeOf = (g, worst) => {
   if (g.some((f) => f.outcome === 'escalated')) return 'escalated'
   return typeof worst.outcome === 'string' && OUTCOME_RANK.includes(worst.outcome) ? worst.outcome : undefined

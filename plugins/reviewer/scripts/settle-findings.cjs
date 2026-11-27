@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 'use strict'
 // Settle history rows after the human decided: list the rows of a run or a change, or rewrite the
-// `outcome` of matching escalated/open rows in place (escalated → fixed | dismissed | residual).
+// `outcome` of matching escalated/open rows in place (escalated → fixed | dismissed | accepted | residual).
 // Nothing else in a row changes; rows already settled are counted as `left` and untouched.
 //
 //   settle-findings.cjs (--run-id <id> | --change <id>) [--title <substring>] --list
-//   settle-findings.cjs (--run-id <id> | --change <id>) [--title <substring>] --set <fixed|dismissed|residual> [--all-matching] [--dry-run]
+//   settle-findings.cjs (--run-id <id> | --change <id>) [--title <substring>] --set <fixed|dismissed|accepted|residual> [--all-matching] [--dry-run]
 // The history file is <git-root>/openspec/reviews/history.jsonl when openspec/ exists, else
 // <git-root>/.claude/reviewer/history.jsonl (read-rules.cjs --paths).
 
@@ -14,7 +14,7 @@ const path = require('path')
 const { resolvePaths } = require('./read-rules.cjs')
 const { normalizeChange, validateHistoryRow } = require('../mcp/schema.cjs')
 
-const SETTLE_TO = ['fixed', 'dismissed', 'residual']
+const SETTLE_TO = ['fixed', 'dismissed', 'accepted', 'residual']
 const SETTLE_FROM = ['escalated', 'open']
 
 function parseArgs(argv) {

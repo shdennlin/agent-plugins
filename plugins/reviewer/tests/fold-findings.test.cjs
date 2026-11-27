@@ -48,6 +48,12 @@ test('outcome: escalated wins over the others in a fold; engine defaults to clau
   assert.equal(out.findings[0].outcome, 'escalated')
   assert.equal(out.findings[1].engine, 'claude'); assert.deepEqual(out.findings[1].engines, ['claude'])
 })
+test('outcome: accepted survives a fold on its own; a folded member still escalated keeps the whole row escalated', () => {
+  const alone = foldFindings([F('Missing non-goals', 'proposal.md:1', 'HIGH', 'claude', { outcome: 'accepted' }), F('Missing non-goals', 'proposal.md:1', 'LOW', 'codex', { outcome: 'accepted' })])
+  assert.equal(alone.findings[0].outcome, 'accepted')
+  const mixed = foldFindings([F('Missing non-goals', 'proposal.md:1', 'HIGH', 'claude', { outcome: 'accepted' }), F('Missing non-goals', 'proposal.md:1', 'LOW', 'codex', { outcome: 'escalated' })])
+  assert.equal(mixed.findings[0].outcome, 'escalated', 'a member still in the human hands keeps the row escalated')
+})
 test('CLI: stdin array → stdout {findings, folded}; a non-array is exit 1', () => {
   const r = spawnSync('node', [SCRIPT], { input: JSON.stringify([F('A b c d e', 'p.md:1', 'LOW', 'claude'), F('a, B: c d e!', 'p.md:1', 'LOW', 'codex')]), encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)

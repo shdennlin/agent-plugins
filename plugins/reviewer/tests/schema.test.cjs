@@ -57,7 +57,7 @@ const goodRow = () => ({ v: 3, ts: '2026-10-24T00:00:00Z', change: 'openspec/cha
 test('a complete v3 row validates', () => assert.deepEqual(validateHistoryRow(goodRow()), []))
 test('v3: v must be 3, outcome is a closed enum, locations are objects with a path', () => {
   const v2 = goodRow(); v2.v = 2; assert.match(validateHistoryRow(v2).join('\n'), /^v: /m)
-  for (const ok of ['open', 'fixed', 'escalated', 'dismissed', 'residual', 'unknown']) { const r = goodRow(); r.outcome = ok; assert.deepEqual(validateHistoryRow(r), [], ok) }
+  for (const ok of ['open', 'fixed', 'escalated', 'dismissed', 'residual', 'accepted', 'unknown']) { const r = goodRow(); r.outcome = ok; assert.deepEqual(validateHistoryRow(r), [], ok) }
   const bad = goodRow(); bad.outcome = 'done'; assert.match(validateHistoryRow(bad).join('\n'), /^outcome: /m)
   const empty = goodRow(); empty.locations = []; assert.match(validateHistoryRow(empty).join('\n'), /locations: must have at least 1/)
   const str = goodRow(); str.locations = ['a.py:f']; assert.match(validateHistoryRow(str).join('\n'), /locations\[0\]/)

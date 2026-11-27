@@ -595,7 +595,7 @@
           <tr><td><code>engine</code> / <code>engines[]</code></td><td>claude · codex · code-review · spectra-review · other:&lt;skill&gt;</td><td>封閉字彙；同意 = engines 列兩個</td></tr>
           <tr><td><code>pattern</code></td><td>最短識別構造的字面或 null</td><td>reviewer 給，merge 用來 fold</td></tr>
           <tr><td><code>locations[]</code></td><td><code>{path, line?, endLine?, symbol?, section?, raw?}</code></td><td>parseLocation：<code>a.py:12</code>、<code>a.py:12-20</code>、<code>a.py:fn</code>、<code>design.md §3</code></td></tr>
-          <tr><td><code>outcome</code></td><td>open · fixed · escalated · dismissed · residual · unknown</td><td>fixer 的 FIXER-RESULT → outcomes.json；查證員 refuted → dismissed；遷移列 = unknown；人裁完用 <code>settle-findings.cjs</code> 改 escalated</td></tr>
+          <tr><td><code>outcome</code></td><td>open · fixed · escalated · dismissed · accepted · residual · unknown</td><td>fixer 的 FIXER-RESULT → outcomes.json；查證員 refuted → dismissed；遷移列 = unknown；人裁完用 <code>settle-findings.cjs</code> 改 escalated</td></tr>
         </table>
       </div>
       <div>
@@ -646,7 +646,7 @@
       <tr><td><code>setup-result-review.sh</code></td><td>base 解析、diff.patch、submodule 展開、manifest、runs 保留 10</td><td>result-fix-orchestrator 每輪</td></tr>
       <tr><td><code>setup-spec-review.sh</code></td><td>路徑下所有 .md（排序去重，`..` 與 repo root 都解乾淨）→ manifest.mode spec</td><td>spec-orchestrator 每輪</td></tr>
       <tr><td><code>merge-findings.cjs</code></td><td>run_dir → merged.json（issue 帶編號）；<code>--apply-verify</code> 折入 verify/*.json；<code>--log-script</code>、<code>--outcomes</code> 寫 history；<code>--parse-fixer</code> 解 FIXER-RESULT</td><td>兩個 orchestrator、result 的 -c 路線</td></tr>
-      <tr><td><code>settle-findings.cjs</code></td><td><code>--run-id|--change [--title] --list</code> 列出；<code>--set fixed|dismissed|residual</code> 就地改 escalated/open 列的 outcome；多筆要 <code>--all-matching</code>；<code>--dry-run</code></td><td>你，人裁決後</td></tr>
+      <tr><td><code>settle-findings.cjs</code></td><td><code>--run-id|--change [--title] --list</code> 列出；<code>--set fixed|dismissed|accepted|residual</code> 就地改 escalated/open 列的 outcome；多筆要 <code>--all-matching</code>；<code>--dry-run</code></td><td>你，人裁決後</td></tr>
       <tr><td><code>fold-findings.cjs</code></td><td>findings 陣列 → 每缺陷一列（union engines，escalated 優先）</td><td>spec-dual command</td></tr>
       <tr><td><code>log-findings.cjs</code></td><td>列陣列 → 補齊 v3、解析 locations、套 outcome、逐列驗證、附加到 history</td><td>merge、spec-dual command、result -c 手寫列</td></tr>
       <tr><td><code>migrate-history.cjs</code></td><td>v1/v2 → v3，<code>--dry-run</code>、<code>.pre-v3.bak</code>、unmigratable 保留原文</td><td>你，手動</td></tr>

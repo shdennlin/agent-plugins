@@ -209,9 +209,10 @@ const HISTORY_LOCATION = {
   additionalProperties: false,
 }
 // What became of the finding: open (reported, not acted on), fixed (the fixer applied it), escalated
-// (handed to a human), dismissed (judged not real / out of scope), residual (still open when the loop
-// ended), unknown (migrated or logged without a fix loop's result).
-const OUTCOMES = ['open', 'fixed', 'escalated', 'dismissed', 'residual', 'unknown']
+// (handed to a human), dismissed (judged not real / out of scope), accepted (a real issue the human
+// chose to live with), residual (still open when the loop ended), unknown (migrated or logged without
+// a fix loop's result).
+const OUTCOMES = ['open', 'fixed', 'escalated', 'dismissed', 'accepted', 'residual', 'unknown']
 const HISTORY_ROW = {
   type: 'object',
   properties: {

@@ -83,3 +83,11 @@ test('a filter that matches no row is an error that names the filter, for --list
   const settled = run(['--run-id', 'r1', '--title', 'Stale path', '--set', 'dismissed'], dir)
   assert.equal(settled.status, 0, settled.stderr); assert.match(settled.stdout, /settled 0 row\(s\)/)
 })
+test('--set accepted settles escalated rows to accepted ("a real issue the human chose to live with"), and the settled row still validates', () => {
+  const { dir, history } = repo()
+  const r = run(['--run-id', 'r1', '--title', 'rollback', '--set', 'accepted', '--all-matching'], dir)
+  assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /settled 2 row\(s\) → accepted \(left 0\)/)
+  const after = rows(history)
+  assert.equal(after.filter((x) => x.outcome === 'accepted').length, 2)
+  for (const x of after) assert.deepEqual(validateHistoryRow(x), [])
+})
