@@ -164,6 +164,8 @@ also carries. The answer is `fix`, `accept` or `defer`:
 - `accept`: a real issue the user chose to live with. It logs as `accepted`, never as `residual` (`residual` only means "still open when the loop ended").
 - `defer`: the finding stays `escalated`, because it is still waiting for the user.
 
+A `needsHuman` entry whose id is not a finding root (a gate regression has an id like `gate:validate: …`) can be answered the same way. It has no history row to settle, so Step 6 only reports it as unmatched; the answer still counts in the run record.
+
 If the user gives a reason in their own words, add it as `"note"` (one line, at most 200 characters); never ask a second question just for a note.
 If changes were made, offer to re-run `/reviewer:spec-dual` to confirm.
 
@@ -183,49 +185,32 @@ the loop ended; `open`: not sent to that round's fixer).
 The workflow stamps `escalated` on a finding before it can ask anyone, and the logging script keeps a row's own outcome, so the user's
 answers must be applied BEFORE folding and logging. Without this step the answer given at Step 5 never reaches the log.
 
-1. **Settle the answers.** `apply-answers.cjs` takes the whole `history` and the `answers` and settles every `escalated` or `open` row
-   of an answered root, in every round (a re-reported issue leaves one row per round): `fix` becomes `fixed`, `accept` becomes `accepted`,
-   `defer` stays `escalated`, and a `note` goes onto the settled rows. Rows already settled are left alone. It prints `{ history, settled, left }`;
-   report `settled` in one line. Put the Workflow's `history` and your `answers` in one JSON object, `{ "history": ..., "answers": ... }`:
+Do all of it in ONE Bash call. The Bash tool keeps no shell variable from one call to the next, so nothing here is split across calls.
+`finish-spec-dual.cjs` takes one JSON object, `{ "history": <the Workflow's history>, "answers": <the answers from Step 5>, "result": <the Workflow result without its history:
+{ "ready", "enginesClean", "reason", "rounds", "fixRounds", "needsHuman" (a count) }> }`, and runs, in this order:
+
+1. `apply-answers.cjs` settles every `escalated` or `open` row of an answered root, in every round (a re-reported issue leaves one row per round): `fix` becomes `fixed`,
+   `accept` becomes `accepted`, `defer` stays `escalated`, and a `note` goes onto the settled rows. Rows already settled are left alone. An answer that matches no row
+   (a gate regression) is reported as unmatched and does not stop the others. If an answer is malformed, none are applied and the rows are logged with the Workflow's outcomes.
+2. `fold-findings.cjs` folds each round's union (one entry per defect: two engines naming one issue at one location, or sharing a `pattern`, become one row with both engines).
+3. `log-findings.cjs` logs each round with its `round` and the run id. A round that fails does not stop the others.
+4. `record-run.cjs` appends one row to `runs.jsonl`, next to `history.jsonl`: the rounds, whether it was ready, why it stopped, how many answers of each kind, which engines
+   were down, and the tokens, duration and agents the runtime recorded for this run id.
 
 ```bash
-RUN_ID="<the Workflow's runId, e.g. wf_8d18b064-e5c>"
-RUN_ID="${RUN_ID:-sd-$(date -u +%Y%m%dT%H%M%SZ)-$(LC_ALL=C tr -dc a-z0-9 </dev/urandom | head -c 6)}"
-APPLIED="$(mktemp)"
-node "${CLAUDE_PLUGIN_ROOT}/scripts/apply-answers.cjs" <<'ANSWERS_JSON' > "$APPLIED"
-<history and answers as one JSON object>
-ANSWERS_JSON
+node "${CLAUDE_PLUGIN_ROOT}/scripts/finish-spec-dual.cjs" --change "<change>" --run-id "<the Workflow's runId, e.g. wf_8d18b064-e5c>" <<'SPEC_DUAL_JSON'
+<history, answers and result summary as one JSON object>
+SPEC_DUAL_JSON
 ```
 
-   `RUN_ID` is the `runId` in the Workflow tool's result (it starts with `wf_`). It ties together the history rows, the `runs.jsonl` row and the
-   runtime's own record of the run (tokens, duration, agents), and it differs on every re-run of the same change. If the result shows no
-   `runId`, leave the first line empty and the second line makes one.
+The run id is the `runId` in the Workflow tool's result (it starts with `wf_`). It ties the history rows, the `runs.jsonl` row and the runtime's own record of the run
+together, and it differs on every re-run of the same change. If the result shows no `runId`, pass `--run-id ""` and the script makes one.
 
-   If it exits non-zero, say so in one line with its message, then run it again with `"answers": []` so the rows are still logged with the
-   Workflow's outcomes, and say the answers were not applied.
-
-2. **Fold, then log, one round at a time.** For each `history` row whose `findings` is non-empty, take that round's findings from the settled
-   history, fold the union (one entry per defect: two engines naming one issue at one location, or sharing a `pattern`, become one row with
-   both engines), then log it with that row's round:
-
-```bash
-node -e 'const o=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(JSON.stringify(o.history[Number(process.argv[2])-1].findings))' "$APPLIED" <n> | node "${CLAUDE_PLUGIN_ROOT}/scripts/fold-findings.cjs" | node -e 'const o=JSON.parse(require("fs").readFileSync(0,"utf8"));process.stdout.write(JSON.stringify(o.findings))' | node "${CLAUDE_PLUGIN_ROOT}/scripts/log-findings.cjs" --change "<change>" --source spec-dual --round <n> --run-id "$RUN_ID"
-```
-
-3. **Record the run.** One row in `runs.jsonl`, next to `history.jsonl`: the rounds, whether it was ready, why it stopped, how many answers
-   of each kind, which engines were down, and the cost the runtime recorded for this run id. Give it the Workflow result without its `history`:
-   `{ "ready", "enginesClean", "reason", "rounds", "fixRounds", "needsHuman" (a count), "answers" }`.
-
-```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/record-run.cjs" --change "<change>" --run-id "$RUN_ID" --applied "$APPLIED" <<'RUN_JSON'
-<result summary as one JSON object>
-RUN_JSON
-```
-
+It prints one JSON line, `{ run_id, settled, unmatched, rounds, recorded, warnings }`. Report in one line how many rows the user's answers settled and the
+`run_id`; name any `unmatched` ids, any failed round, and any `warnings` (for example that the answers were not applied or the runtime record was not found).
 The script auto-detects the target file (`openspec/reviews/history.jsonl` in Spectra repos,
-`.claude/reviewer/history.jsonl` otherwise). Logging is best-effort: if the script fails,
-mention it in one line and continue — a logging failure MUST NOT fail
-or repeat the review.
+`.claude/reviewer/history.jsonl` otherwise). Logging is best-effort: it never fails or repeats the review, but it is never silent either: the exit code is 1 when a step failed,
+so say so instead of passing over it.
 
 Findings include `category`, `engine` (`claude` or `codex`), `engines` (both engines when both raised it),
 `pattern` and `outcome` — pass them through unchanged; `root` is workflow data and is dropped when logging, a `note` is kept. The fold unions
