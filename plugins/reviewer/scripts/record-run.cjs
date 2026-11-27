@@ -1,0 +1,115 @@
+#!/usr/bin/env node
+'use strict'
+// Append one row about a finished spec-dual run to runs.jsonl, next to history.jsonl.
+//
+//   node record-run.cjs --change <change> --run-id <id> [--applied <file>] < result.json
+//
+// stdin: { ready, enginesClean, reason?, rounds, fixRounds, needsHuman (a count, or the list), answers: [{id, answer}] }
+// --applied: the output of apply-answers.cjs; it supplies `settled` and, from the history rows, which engines were
+//            down and in how many rounds. Without it those fields are null, never guessed.
+//
+// Cost fields: the Workflow script cannot read its own token use (it has no usage global, only a turn-wide output-token
+// budget, and Date is unavailable), but the runtime writes <projects>/<project>/<session>/workflows/<runId>.json with
+// totalTokens, durationMs, agentCount and defaultModel. A run id that starts with wf_ is looked up there; a missing
+// record writes null and says so on stderr: it never fails the run. RV_PROJECTS_DIR overrides ~/.claude/projects (tests).
+
+const fs = require('fs')
+const os = require('os')
+const path = require('path')
+const { resolvePaths } = require('./read-rules.cjs')
+const { normalizeChange } = require('../mcp/schema.cjs')
+
+const ANSWERS = ['fix', 'accept', 'defer']
+
+function fail(msg) { process.stderr.write(`record-run: ${msg}\n`); process.exit(1) }
+
+function parseArgs(argv) {
+  const o = { change: null, runId: null, applied: null, command: 'spec-dual' }
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]
+    if (a === '--change') o.change = argv[++i]
+    else if (a === '--run-id') o.runId = argv[++i]
+    else if (a === '--applied') o.applied = argv[++i]
+    else if (a === '--command') o.command = argv[++i]
+    else throw new Error(`unknown argument: ${a}`)
+  }
+  if (!o.change || !String(o.change).trim()) throw new Error('--change is required')
+  if (!o.runId || !String(o.runId).trim()) throw new Error('--run-id is required')
+  return o
+}
+
+const isCount = (n) => Number.isInteger(n) && n >= 0
+const boolOrNull = (v, name) => {
+  if (v === undefined || v === null) return null
+  if (typeof v !== 'boolean') throw new Error(`${name} must be true, false or null`)
+  return v
+}
+
+function findRuntimeRecord(id) {
+  if (!/^wf_[A-Za-z0-9-]+$/.test(id)) return null
+  const base = process.env.RV_PROJECTS_DIR || path.join(os.homedir(), '.claude', 'projects')
+  let projects
+  try { projects = fs.readdirSync(base) } catch { return null }
+  for (const p of projects) {
+    let sessions
+    try { sessions = fs.readdirSync(path.join(base, p)) } catch { continue }
+    for (const s of sessions) {
+      const f = path.join(base, p, s, 'workflows', `${id}.json`)
+      if (!fs.existsSync(f)) continue
+      try { return JSON.parse(fs.readFileSync(f, 'utf8')) } catch { return null }
+    }
+  }
+  return null
+}
+
+function buildRow(o, input, applied, record, ts) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('stdin must be a JSON object')
+  if (!isCount(input.rounds)) throw new Error('rounds must be a whole number')
+  const fixRounds = input.fixRounds === undefined ? 0 : input.fixRounds
+  if (!isCount(fixRounds)) throw new Error('fixRounds must be a whole number')
+  const needsHuman = Array.isArray(input.needsHuman) ? input.needsHuman.length : (input.needsHuman === undefined ? 0 : input.needsHuman)
+  if (!isCount(needsHuman)) throw new Error('needsHuman must be a count or a list')
+  const answers = { fix: 0, accept: 0, defer: 0 }
+  for (const a of Array.isArray(input.answers) ? input.answers : []) {
+    if (!a || !ANSWERS.includes(a.answer)) throw new Error(`every answer must be one of: ${ANSWERS.join(', ')} (got ${JSON.stringify(a && a.answer)})`)
+    answers[a.answer]++
+  }
+  let enginesDown = null, degraded = null, settled = null
+  if (applied) {
+    const rows = Array.isArray(applied.history) ? applied.history : []
+    enginesDown = [...new Set(rows.flatMap((h) => (Array.isArray(h.enginesDown) ? h.enginesDown : [])))].sort()
+    degraded = rows.filter((h) => h.degraded === true).length
+    settled = Number.isInteger(applied.settled) ? applied.settled : null
+  }
+  const num = (v) => (typeof v === 'number' ? v : null)
+  return {
+    v: 1, ts, command: o.command, change: normalizeChange(o.change), run_id: o.runId,
+    rounds: input.rounds, fix_rounds: fixRounds,
+    ready: boolOrNull(input.ready, 'ready'), engines_clean: boolOrNull(input.enginesClean, 'enginesClean'),
+    stop_reason: typeof input.reason === 'string' && input.reason ? input.reason : null,
+    needs_human: needsHuman, answers, settled,
+    engines_down: enginesDown, degraded_rounds: degraded,
+    agents: record ? num(record.agentCount) : null, tokens: record ? num(record.totalTokens) : null,
+    duration_ms: record ? num(record.durationMs) : null, model: record && typeof record.defaultModel === 'string' ? record.defaultModel : null,
+  }
+}
+
+if (require.main === module) {
+  let o
+  try { o = parseArgs(process.argv.slice(2)) } catch (e) { fail(e.message) }
+  let input
+  try { input = JSON.parse(fs.readFileSync(0, 'utf8')) } catch (e) { fail(`stdin is not JSON: ${e.message}`) }
+  let applied = null
+  if (o.applied) {
+    try { applied = JSON.parse(fs.readFileSync(o.applied, 'utf8')) } catch (e) { fail(`--applied ${o.applied}: ${e.message}`) }
+  }
+  const record = findRuntimeRecord(o.runId)
+  if (!record && /^wf_/.test(o.runId)) process.stderr.write(`record-run: no runtime record for ${o.runId}; tokens, duration, agents and model are left null\n`)
+  let row
+  try { row = buildRow(o, input, applied, record, new Date().toISOString()) } catch (e) { fail(e.message) }
+  const file = path.join(path.dirname(resolvePaths().history_path), 'runs.jsonl')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.appendFileSync(file, JSON.stringify(row) + '\n')
+  process.stdout.write(`recorded run ${o.runId} → ${file}\n`)
+}
+module.exports = { buildRow }

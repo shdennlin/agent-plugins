@@ -189,11 +189,17 @@ answers must be applied BEFORE folding and logging. Without this step the answer
    report `settled` in one line. Put the Workflow's `history` and your `answers` in one JSON object, `{ "history": ..., "answers": ... }`:
 
 ```bash
+RUN_ID="<the Workflow's runId, e.g. wf_8d18b064-e5c>"
+RUN_ID="${RUN_ID:-sd-$(date -u +%Y%m%dT%H%M%SZ)-$(LC_ALL=C tr -dc a-z0-9 </dev/urandom | head -c 6)}"
 APPLIED="$(mktemp)"
 node "${CLAUDE_PLUGIN_ROOT}/scripts/apply-answers.cjs" <<'ANSWERS_JSON' > "$APPLIED"
 <history and answers as one JSON object>
 ANSWERS_JSON
 ```
+
+   `RUN_ID` is the `runId` in the Workflow tool's result (it starts with `wf_`). It ties together the history rows, the `runs.jsonl` row and the
+   runtime's own record of the run (tokens, duration, agents), and it differs on every re-run of the same change. If the result shows no
+   `runId`, leave the first line empty and the second line makes one.
 
    If it exits non-zero, say so in one line with its message, then run it again with `"answers": []` so the rows are still logged with the
    Workflow's outcomes, and say the answers were not applied.
@@ -203,7 +209,17 @@ ANSWERS_JSON
    both engines), then log it with that row's round:
 
 ```bash
-node -e 'const o=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(JSON.stringify(o.history[Number(process.argv[2])-1].findings))' "$APPLIED" <n> | node "${CLAUDE_PLUGIN_ROOT}/scripts/fold-findings.cjs" | node -e 'const o=JSON.parse(require("fs").readFileSync(0,"utf8"));process.stdout.write(JSON.stringify(o.findings))' | node "${CLAUDE_PLUGIN_ROOT}/scripts/log-findings.cjs" --change "<change>" --source spec-dual --round <n>
+node -e 'const o=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(JSON.stringify(o.history[Number(process.argv[2])-1].findings))' "$APPLIED" <n> | node "${CLAUDE_PLUGIN_ROOT}/scripts/fold-findings.cjs" | node -e 'const o=JSON.parse(require("fs").readFileSync(0,"utf8"));process.stdout.write(JSON.stringify(o.findings))' | node "${CLAUDE_PLUGIN_ROOT}/scripts/log-findings.cjs" --change "<change>" --source spec-dual --round <n> --run-id "$RUN_ID"
+```
+
+3. **Record the run.** One row in `runs.jsonl`, next to `history.jsonl`: the rounds, whether it was ready, why it stopped, how many answers
+   of each kind, which engines were down, and the cost the runtime recorded for this run id. Give it the Workflow result without its `history`:
+   `{ "ready", "enginesClean", "reason", "rounds", "fixRounds", "needsHuman" (a count), "answers" }`.
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/record-run.cjs" --change "<change>" --run-id "$RUN_ID" --applied "$APPLIED" <<'RUN_JSON'
+<result summary as one JSON object>
+RUN_JSON
 ```
 
 The script auto-detects the target file (`openspec/reviews/history.jsonl` in Spectra repos,
