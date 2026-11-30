@@ -27,7 +27,10 @@ engine: claude | codex | code-review | spectra-review | other:<skill> (unknown n
 missing → claude for spec/result). Defaults: engines=[engine],
 locations=[location] (each parsed into {path, line|endLine|symbol|section|raw}), pattern=null,
 run_id from --run-id (else the row's, else null), outcome from the row, else --outcomes, else --outcome, else unknown.
-note (optional): one line, at most 200 characters, the reason for a human decision; blank or missing writes no key.`
+note (optional): one line, at most 200 characters, the reason for a decision; blank or missing writes no key.
+decided_by (optional): human | assistant, who chose the outcome of a row a Step 5 answer settled (fixed, accepted, dismissed).
+followed_recommendation (optional, human only): true | false, whether the human took the assistant's recommendation; false needs a note.
+Null or missing writes no key; a value that breaks the rules makes that row invalid.`
 }
 
 function gitRoot(cwd) {
@@ -87,6 +90,15 @@ function noteOf(row) {
   return note === '' ? {} : { note }
 }
 
+// The decision fields (see decisionProblems in mcp/schema.cjs): kept as given so a wrong value reaches validation and is named;
+// null or missing writes no key, so a row the workflow settled on its own has the shape of every older row.
+function decisionOf(row) {
+  const out = {}
+  if (row.decided_by !== undefined && row.decided_by !== null) out.decided_by = row.decided_by
+  if (row.followed_recommendation !== undefined && row.followed_recommendation !== null) out.followed_recommendation = row.followed_recommendation
+  return out
+}
+
 // Complete one partial row into a v3 row (normalization only; validation happens afterwards).
 function completeRow(r, o, ts) {
   const row = r && typeof r === 'object' && !Array.isArray(r) ? r : {}
@@ -104,6 +116,7 @@ function completeRow(r, o, ts) {
     pattern: typeof row.pattern === 'string' && row.pattern.trim() ? row.pattern : null,
     outcome: outcomeFor(row, o),
     ...noteOf(row),
+    ...decisionOf(row),
   }
 }
 

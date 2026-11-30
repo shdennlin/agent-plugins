@@ -117,6 +117,42 @@ test('note: a note over 200 characters or not a string makes that row invalid, n
   assert.equal(rows(history).length, 1); assert.equal(rows(history)[0].title, 'ok')
   assert.match(r.stderr + r.stdout, /note/)
 })
+test('decided_by and followed_recommendation go into the row as given; a row without them has no such keys', () => {
+  const { dir, history } = repo()
+  const r = run(CJS, ['--change', 'x', '--source', 'spec-dual'], JSON.stringify([
+    good({ title: 'A', outcome: 'accepted', decided_by: 'human', followed_recommendation: true }),
+    good({ title: 'B', outcome: 'fixed', decided_by: 'human', followed_recommendation: false, note: 'a total bound is cheaper than per-field caps' }),
+    good({ title: 'C', outcome: 'fixed', decided_by: 'assistant' }),
+    good({ title: 'D', outcome: 'fixed', decided_by: null, followed_recommendation: null }),
+    good({ title: 'E', outcome: 'fixed' }),
+  ]), dir)
+  assert.equal(r.status, 0, r.stderr)
+  const [a, b, c, d, e] = rows(history)
+  assert.equal(a.decided_by, 'human'); assert.equal(a.followed_recommendation, true)
+  assert.equal(b.followed_recommendation, false); assert.equal(b.note, 'a total bound is cheaper than per-field caps')
+  assert.equal(c.decided_by, 'assistant'); assert.ok(!('followed_recommendation' in c))
+  for (const x of [d, e]) assert.ok(!('decided_by' in x) && !('followed_recommendation' in x), 'null or missing writes no key, so a workflow row keeps the shape of every older row')
+})
+test('a row whose decision fields break the rules is invalid, named and dropped like any invalid row: bad decider, assistant that "followed", override without a note, decision on an unsettled row', () => {
+  const { dir, history } = repo()
+  const r = run(CJS, ['--change', 'x', '--source', 'spec-dual'], JSON.stringify([
+    good({ title: 'ok', outcome: 'accepted', decided_by: 'human', followed_recommendation: true }),
+    good({ title: 'bad-decider', outcome: 'accepted', decided_by: 'owner' }),
+    good({ title: 'assistant-followed', outcome: 'fixed', decided_by: 'assistant', followed_recommendation: true }),
+    good({ title: 'override-no-note', outcome: 'fixed', decided_by: 'human', followed_recommendation: false }),
+    good({ title: 'unsettled', outcome: 'escalated', decided_by: 'human' }),
+  ]), dir)
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(rows(history).map((x) => x.title), ['ok'])
+  const msg = r.stderr + r.stdout
+  for (const f of ['decided_by', 'followed_recommendation', 'note']) assert.match(msg, new RegExp(f))
+  // rejected rows are named by their position in the batch (row 0 is the valid one)
+  for (const [i, field] of [[1, 'decided_by'], [2, 'followed_recommendation'], [3, 'note'], [4, 'decided_by']]) assert.match(msg, new RegExp(`row ${i} rejected: ${field}`))
+})
+test('the usage text documents decided_by and followed_recommendation next to note', () => {
+  const r = run(CJS, ['--help'], '', process.cwd())
+  assert.match(r.stdout + r.stderr, /decided_by/); assert.match(r.stdout + r.stderr, /followed_recommendation/)
+})
 test('--run-id must carry a value: an empty or missing one is an error, never a row with run_id ""', () => {
   const { dir, history } = repo()
   for (const args of [['--run-id', ''], ['--run-id', '   '], ['--run-id']]) {
