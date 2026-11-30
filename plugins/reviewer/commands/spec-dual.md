@@ -157,8 +157,12 @@ Retain `history` for Step 6 (history logging).
 If `needsHuman` is non-empty (then `ready` is false unless every entry is LOW), these are blockers the fixer would not or could not resolve on its own —
 they need the user's judgement. The Workflow runs autonomously in the background and cannot
 pause to ask, so resolve them HERE: present them with AskUserQuestion (one per finding, or
-grouped if few), each showing its `id`, severity, location, which engine(s) saw it (`seenBy`), the rationale, and the fixer's `disposition` + `reason` (out-of-scope / contradicts-spec / new-mechanism / bogus / gate-regression / stale), then ask how to handle each (fix a specific way / accept as-is / defer). Put your own recommendation first and end its label with `(Recommended)`, spelled exactly like that, on one option per question; mark none when you have no recommendation. The label is how `followed_recommendation` is read later, so describe the options the same way: give every option the same number of sentences and say what it costs, the recommended one too. The reason you recommend it goes in the last sentence of its description, not in extra sentences; a longer or more favourable description is a nudge, not information (in the real runs the recommended option averaged 128 characters against 65 for the others). Record every answer as
-`{ "id": <the needsHuman id>, "answer": <fix | accept | defer>, "decided_by": <human | assistant>, "followed_recommendation": <true | false, optional>, "note": <one line, optional> }`: the id is the finding's root, which every `history` row of that issue
+grouped if few), each showing its `id`, severity, location, which engine(s) saw it (`seenBy`), the rationale, and the fixer's `disposition` + `reason` (out-of-scope / contradicts-spec / new-mechanism / bogus / gate-regression / stale), then ask how to handle each (fix a specific way / accept as-is / defer). Put your own recommendation first and end its label with `(Recommended)`, spelled exactly like that, on one option per question; mark none when you have no recommendation. The label is how the stance is read later, so describe the options the same way: give every option the same number of sentences and say what it costs, the recommended one too. The reason you recommend it goes in the last sentence of its description, not in extra sentences; a longer or more favourable description is a nudge, not information (in the real runs the recommended option averaged 128 characters against 65 for the others).
+
+On every question where you recommend an option, also add one fixed option as the last option: `I can't judge this, go with your recommendation` (in the user's language; for a Chinese-speaking user, exactly `我判斷不了,照你的推薦`). It has no `(Recommended)` label and needs no description beyond one short sentence. It is not an alternative: it lets the user say the detail is too fine, or outside what they know, without having to pretend they agree. A question has at most four options, so with a recommendation and this one, keep at most two others and leave the rest to the user's own "Other". A question with no recommendation gets no such option.
+
+Record every answer as
+`{ "id": <the needsHuman id>, "answer": <fix | accept | defer>, "decided_by": <human | assistant>, "stance": <agreed | deferred | overrode, optional>, "note": <one line, optional> }`: the id is the finding's root, which every `history` row of that issue
 also carries. The answer is `fix`, `accept` or `defer`:
 - `fix`: apply the chosen fix, and record `fix` only for a fix you actually applied (otherwise record `defer`). It logs as `fixed`.
 - `accept`: a real issue the user chose to live with. It logs as `accepted`, never as `residual` (`residual` only means "still open when the loop ended").
@@ -170,14 +174,15 @@ A `needsHuman` entry whose id is not a finding root (a gate regression has an id
 - `human`: the user chose it, by picking an option or in their own words.
 - `assistant`: you resolved the item yourself without asking (for example you applied a fix on your own judgement). Say so; never record your own decision as the user's. `accept` is the user's call by definition (a real issue the user chose to live with), so record an `accept` as `human`, and ask the user instead of accepting for them. The script rejects an `accept` recorded as `assistant`.
 
-`followed_recommendation` is only for a `human` answer: `true` when the user picked the option you labelled `(Recommended)`, `false` when they picked another option or wrote their own, and left out when you marked no option. Never set it on an `assistant` answer.
-A `false` needs a `note`, one line of at most 200 characters: the user's own reason in their own words if they gave one; if they gave none, the option they chose (`chose: <option>`). Never invent a reason, and never ask a second question just for a note. Any other `note` is optional and belongs to whoever `decided_by` names.
+`stance` is only for a `human` answer and says how the user met your recommendation, so read it off the option they picked: `agreed` when they picked the option you labelled `(Recommended)`; `deferred` when they picked `I can't judge this, go with your recommendation`, meaning they could not judge (the `answer` is then the one you recommended; a `deferred` says nothing about whether you were right, and an `accept` recorded this way is still the user's accept); `overrode` when they picked another option or wrote their own. Leave `stance` out when you marked no option. Never set it on an `assistant` answer.
+An `overrode` needs a `note`, one line of at most 200 characters: the user's own reason in their own words if they gave one; if they gave none, the option they chose (`chose: <option>`). Never invent a reason, and never ask a second question just for a note. Any other `note` is optional and belongs to whoever `decided_by` names.
 
 ```json
 [
-  { "id": "R1-4", "answer": "fix", "decided_by": "human", "followed_recommendation": true },
-  { "id": "R1-7", "answer": "fix", "decided_by": "human", "followed_recommendation": false, "note": "a total bound is cheaper than per-field caps" },
-  { "id": "R1-9", "answer": "accept", "decided_by": "human", "followed_recommendation": true, "note": "values are already in the L2 raw log" },
+  { "id": "R1-4", "answer": "fix", "decided_by": "human", "stance": "agreed" },
+  { "id": "R1-7", "answer": "fix", "decided_by": "human", "stance": "overrode", "note": "a total bound is cheaper than per-field caps" },
+  { "id": "R1-9", "answer": "accept", "decided_by": "human", "stance": "agreed", "note": "values are already in the L2 raw log" },
+  { "id": "R1-10", "answer": "fix", "decided_by": "human", "stance": "deferred" },
   { "id": "R1-12", "answer": "fix", "decided_by": "assistant", "note": "applied the wording fix in tasks.md 3.2" },
   { "id": "gate:validate: invalid frontmatter", "answer": "defer", "decided_by": "human" }
 ]
@@ -206,8 +211,8 @@ Do all of it in ONE Bash call. The Bash tool keeps no shell variable from one ca
 { "ready", "enginesClean", "reason", "rounds", "fixRounds", "needsHuman" (a count) }> }`, and runs, in this order:
 
 1. `apply-answers.cjs` settles every `escalated` or `open` row of an answered root, in every round (a re-reported issue leaves one row per round): `fix` becomes `fixed`,
-   `accept` becomes `accepted`, `defer` stays `escalated`, and the answer's `note`, `decided_by` and `followed_recommendation` go onto the settled rows (a deferred row records none). Rows already settled are left alone. An answer that matches no row
-   (a gate regression) is reported as unmatched and does not stop the others. If an answer is malformed (a missing `decided_by`, an override without a note, `followed_recommendation` on an `assistant` answer), that answer is rejected on its own: its row stays `escalated` with the Workflow's outcome, and every other answer is still applied.
+   `accept` becomes `accepted`, `defer` stays `escalated`, and the answer's `note`, `decided_by` and `stance` go onto the settled rows (a deferred row records none). Rows already settled are left alone. An answer that matches no row
+   (a gate regression) is reported as unmatched and does not stop the others. If an answer is malformed (a missing `decided_by`, an override without a note, `stance` on an `assistant` answer), that answer is rejected on its own: its row stays `escalated` with the Workflow's outcome, and every other answer is still applied.
 2. `fold-findings.cjs` folds each round's union (one entry per defect: two engines naming one issue at one location, or sharing a `pattern`, become one row with both engines).
 3. `log-findings.cjs` logs each round with its `round` and the run id. A round that fails does not stop the others.
 4. `record-run.cjs` appends one row to `runs.jsonl`, next to `history.jsonl`: the rounds, whether it was ready, why it stopped, how many answers of each kind, which engines
@@ -229,5 +234,5 @@ The script auto-detects the target file (`openspec/reviews/history.jsonl` in Spe
 so say so instead of passing over it.
 
 Findings include `category`, `engine` (`claude` or `codex`), `engines` (both engines when both raised it),
-`pattern` and `outcome` — pass them through unchanged; `root` is workflow data and is dropped when logging; `note`, `decided_by` and `followed_recommendation` are kept. The fold unions
+`pattern` and `outcome` — pass them through unchanged; `root` is workflow data and is dropped when logging; `note`, `decided_by` and `stance` are kept. The fold unions
 `engines` (a member still `escalated` keeps the whole row escalated) and the logging script persists the rows.
