@@ -221,6 +221,10 @@ const OUTCOMES = ['open', 'fixed', 'escalated', 'dismissed', 'accepted', 'residu
 // it) carries neither field. `followed_recommendation` is only meaningful for a human: an assistant that decides is
 // acting on its own recommendation. Overriding the recommendation is the most informative answer there is, so it must say why.
 const DECIDERS = ['human', 'assistant']
+// How a human met the assistant's recommendation. Only `agreed` is evidence that the recommendation was sound: the human looked
+// and chose it. `deferred` means they could not judge (too detailed, or not their area) and went with the assistant, so it says
+// nothing about the advice, and the row is not an independent human judgement. `overrode`: they chose something else.
+const STANCES = ['agreed', 'deferred', 'overrode']
 const SETTLED_BY_DECISION = ['fixed', 'accepted', 'dismissed']
 // One rule for an answer (apply-answers: requireDecider, and its types are checked here) and for a stored row (validateHistoryRow:
 // checkShape has already checked the types, so shape is false and a wrong value is reported once). Every message names its field.
@@ -232,6 +236,7 @@ function decisionProblems(d, { requireDecider = false, shape = true, accepting =
   if (!has('decided_by')) {
     if (requireDecider) out.push('decided_by: required (human or assistant)')
     if (has('followed_recommendation')) out.push('followed_recommendation: needs decided_by: human')
+    if (has('stance')) out.push('stance: needs decided_by: human')
     return out
   }
   if (shape && !DECIDERS.includes(d.decided_by)) out.push(`decided_by: must be one of ${DECIDERS.join(', ')} (got ${JSON.stringify(d.decided_by)})`)
@@ -240,6 +245,11 @@ function decisionProblems(d, { requireDecider = false, shape = true, accepting =
     if (typeof d.followed_recommendation !== 'boolean') { if (shape) out.push('followed_recommendation: must be true or false') }
     else if (d.decided_by !== 'human') out.push('followed_recommendation: only for decided_by: human (an assistant that decides is acting on its own recommendation)')
     else if (d.followed_recommendation === false && !(typeof d.note === 'string' && d.note.trim())) out.push('note: required when followed_recommendation is false (say why the recommendation was overridden)')
+  }
+  if (has('stance')) {
+    if (!STANCES.includes(d.stance)) { if (shape) out.push(`stance: must be one of ${STANCES.join(', ')} (got ${JSON.stringify(d.stance)})`) }
+    else if (d.decided_by !== 'human') out.push('stance: only for decided_by: human (an assistant that decides is acting on its own recommendation)')
+    else if (d.stance === 'overrode' && !(typeof d.note === 'string' && d.note.trim())) out.push('note: required when stance is overrode (say why the recommendation was overridden)')
   }
   return out
 }
@@ -264,6 +274,7 @@ const HISTORY_ROW = {
     note: { type: 'string', maxLength: 200 },          // optional one-line reason for a decision (required when a human overrides the recommendation)
     decided_by: { type: 'string', enum: DECIDERS },    // who chose the outcome; only on a row an answer settled
     followed_recommendation: { type: 'boolean' },      // human decisions only: did the human take the option the assistant recommended
+    stance: { type: 'string', enum: STANCES },         // human decisions only: agreed, deferred (could not judge) or overrode the recommendation
   },
   required: ['v', 'ts', 'change', 'source', 'round', 'run_id', 'engine', 'engines', 'severity', 'category', 'title', 'location', 'locations', 'pattern', 'outcome'],
   additionalProperties: false,
@@ -325,4 +336,4 @@ function validateVerify(report, mergedIds) {
   return out
 }
 
-module.exports = { REPORT_SCHEMA, SEVERITIES, validateReport, normalizePath, HISTORY_ROW, HISTORY_LOCATION, OUTCOMES, DECIDERS, decisionProblems, ENGINES, validateHistoryRow, normalizeChange, VERIFY_SCHEMA, VERIFY_STATUSES, validateVerify }
+module.exports = { REPORT_SCHEMA, SEVERITIES, validateReport, normalizePath, HISTORY_ROW, HISTORY_LOCATION, OUTCOMES, DECIDERS, STANCES, decisionProblems, ENGINES, validateHistoryRow, normalizeChange, VERIFY_SCHEMA, VERIFY_STATUSES, validateVerify }

@@ -51,7 +51,7 @@ test('empty title, location, category or recommendation is rejected', () => {
 test('run_dir with a .. segment is rejected', () => { const r = good(); r.run_dir = '/tmp/x/.claude/reviewer/runs/../../etc'; assert.match(validateReport(r, FILES).join('\n'), /run_dir: must not contain a \.\. segment/) })
 
 // --- history row schema v3 (refactor batches B + F)
-const { HISTORY_ROW, ENGINES, validateHistoryRow, normalizeChange, DECIDERS, decisionProblems } = require('../mcp/schema.cjs')
+const { HISTORY_ROW, ENGINES, validateHistoryRow, normalizeChange, DECIDERS, STANCES, decisionProblems } = require('../mcp/schema.cjs')
 const goodRow = () => ({ v: 3, ts: '2026-10-24T00:00:00Z', change: 'openspec/changes/x', source: 'result', round: 1, run_id: 'r1',
   engine: 'claude', engines: ['claude'], severity: 'HIGH', category: 'correctness', title: 't', location: 'a.py:f', locations: [{ path: 'a.py', symbol: 'f' }], pattern: 'int(', outcome: 'open' })
 test('a complete v3 row validates', () => assert.deepEqual(validateHistoryRow(goodRow()), []))
@@ -101,6 +101,38 @@ test('an accept is the user\'s choice by definition: a row accepted by the assis
   assert.match(decisionProblems({ decided_by: 'assistant' }, { accepting: true }).join('\n'), /^decided_by: .*accept.*human/)
   assert.deepEqual(decisionProblems({ decided_by: 'assistant' }), [], 'only an accept needs a human')
   assert.equal(validateHistoryRow(decided({ outcome: 'accepted', decided_by: 'assistant' })).length, 1, 'reported once')
+})
+// --- stance: how a human met the assistant's recommendation (agreed after judging / deferred because they could not judge / overrode it)
+test('stance is optional and one of agreed, deferred, overrode; rows without it stay valid', () => {
+  assert.deepEqual(STANCES, ['agreed', 'deferred', 'overrode'])
+  assert.ok(!HISTORY_ROW.required.includes('stance'))
+  for (const stance of ['agreed', 'deferred']) assert.deepEqual(validateHistoryRow(decided({ stance })), [], stance)
+  assert.deepEqual(validateHistoryRow(decided({ stance: 'overrode', note: 'chose: the other option' })), [])
+  for (const bad of ['followed', 'true', true, 1, '']) assert.match(validateHistoryRow(decided({ stance: bad })).join('\n'), /stance: /, JSON.stringify(bad))
+  assert.equal(validateHistoryRow(decided({ stance: 'maybe' })).length, 1, 'a wrong value is reported once')
+})
+test('only a human has a stance: an assistant deciding is acting on its own recommendation, and a stance with no decider is meaningless', () => {
+  assert.match(validateHistoryRow(decided({ outcome: 'fixed', decided_by: 'assistant', stance: 'agreed' })).join('\n'), /stance: .*human/)
+  const noDecider = decided({ stance: 'agreed' }); delete noDecider.decided_by
+  assert.match(validateHistoryRow(noDecider).join('\n'), /stance: .*decided_by/)
+})
+test('overriding the recommendation needs a note; agreeing or deferring does not; deferring an accept is still the human\'s accept', () => {
+  assert.match(validateHistoryRow(decided({ stance: 'overrode' })).join('\n'), /note: .*required.*overrode/)
+  assert.match(validateHistoryRow(decided({ stance: 'overrode', note: '   ' })).join('\n'), /note: .*required/)
+  assert.deepEqual(validateHistoryRow(decided({ stance: 'agreed' })), [])
+  assert.deepEqual(validateHistoryRow(decided({ stance: 'deferred' })), [])
+  assert.deepEqual(decisionProblems({ decided_by: 'human', stance: 'deferred' }, { accepting: true }), [])
+})
+test('a stance sits only on a row a decision settled, like decided_by', () => {
+  for (const outcome of ['fixed', 'accepted', 'dismissed']) assert.deepEqual(validateHistoryRow(decided({ outcome, stance: 'agreed' })), [], outcome)
+  for (const outcome of ['escalated', 'open', 'residual', 'unknown']) assert.match(validateHistoryRow(decided({ outcome, stance: 'agreed' })).join('\n'), /decided_by: .*settled/, outcome)
+})
+test('decisionProblems checks the stance of an answer itself (an answer has no shape check before it)', () => {
+  assert.equal(decisionProblems({ decided_by: 'human', stance: 'maybe' }).length, 1)
+  assert.match(decisionProblems({ decided_by: 'human', stance: 'overrode' }).join('\n'), /^note: required/)
+  assert.match(decisionProblems({ decided_by: 'assistant', stance: 'agreed' }).join('\n'), /^stance: only for decided_by: human/)
+  assert.match(decisionProblems({ stance: 'agreed' }, { requireDecider: true }).join('\n'), /decided_by: .*required/)
+  assert.deepEqual(decisionProblems({ decided_by: 'human', stance: 'overrode', note: 'why' }), [])
 })
 test('decisionProblems is the one rule for an answer and for a row: the decider can be required, and every message names its field', () => {
   assert.deepEqual(decisionProblems({ decided_by: 'human', followed_recommendation: false, note: 'why' }), [])
