@@ -157,8 +157,8 @@ Retain `history` for Step 6 (history logging).
 If `needsHuman` is non-empty (then `ready` is false unless every entry is LOW), these are blockers the fixer would not or could not resolve on its own —
 they need the user's judgement. The Workflow runs autonomously in the background and cannot
 pause to ask, so resolve them HERE: present them with AskUserQuestion (one per finding, or
-grouped if few), each showing its `id`, severity, location, which engine(s) saw it (`seenBy`), the rationale, and the fixer's `disposition` + `reason` (out-of-scope / contradicts-spec / new-mechanism / bogus / gate-regression / stale), then ask how to handle each (fix a specific way / accept as-is / defer). Record every answer as
-`{ "id": <the needsHuman id>, "answer": <fix | accept | defer> }`: the id is the finding's root, which every `history` row of that issue
+grouped if few), each showing its `id`, severity, location, which engine(s) saw it (`seenBy`), the rationale, and the fixer's `disposition` + `reason` (out-of-scope / contradicts-spec / new-mechanism / bogus / gate-regression / stale), then ask how to handle each (fix a specific way / accept as-is / defer). Put your own recommendation first and end its label with `(Recommended)`, spelled exactly like that, on one option per question; mark none when you have no recommendation. The label is how `followed_recommendation` is read later, so describe the options at similar length: a longer description is a nudge, not information. Record every answer as
+`{ "id": <the needsHuman id>, "answer": <fix | accept | defer>, "decided_by": <human | assistant>, "followed_recommendation": <true | false, optional>, "note": <one line, optional> }`: the id is the finding's root, which every `history` row of that issue
 also carries. The answer is `fix`, `accept` or `defer`:
 - `fix`: apply the chosen fix, and record `fix` only for a fix you actually applied (otherwise record `defer`). It logs as `fixed`.
 - `accept`: a real issue the user chose to live with. It logs as `accepted`, never as `residual` (`residual` only means "still open when the loop ended").
@@ -166,7 +166,23 @@ also carries. The answer is `fix`, `accept` or `defer`:
 
 A `needsHuman` entry whose id is not a finding root (a gate regression has an id like `gate:validate: …`) can be answered the same way. It has no history row to settle, so Step 6 only reports it as unmatched; the answer still counts in the run record.
 
-If the user gives a reason in their own words, add it as `"note"` (one line, at most 200 characters); never ask a second question just for a note.
+`decided_by` is required on every answer and is never filled in for you: a missing one makes Step 6 apply none of the answers.
+- `human`: the user chose it, by picking an option or in their own words.
+- `assistant`: you resolved the item yourself without asking (for example you applied a fix on your own judgement). Say so; never record your own decision as the user's. `accept` is the user's call by definition (a real issue the user chose to live with), so an `accept` is always `human`: ask instead of accepting for them.
+
+`followed_recommendation` is only for a `human` answer: `true` when the user picked the option you labelled `(Recommended)`, `false` when they picked another option or wrote their own, and left out when you marked no option. Never set it on an `assistant` answer.
+A `false` needs a `note`, one line of at most 200 characters: the user's own reason in their own words if they gave one; if they gave none, the option they chose (`chose: <option>`). Never invent a reason, and never ask a second question just for a note. Any other `note` is optional and belongs to whoever `decided_by` names.
+
+```json
+[
+  { "id": "R1-4", "answer": "fix", "decided_by": "human", "followed_recommendation": true },
+  { "id": "R1-7", "answer": "fix", "decided_by": "human", "followed_recommendation": false, "note": "a total bound is cheaper than per-field caps" },
+  { "id": "R1-9", "answer": "accept", "decided_by": "human", "followed_recommendation": true, "note": "values are already in the L2 raw log" },
+  { "id": "R1-12", "answer": "fix", "decided_by": "assistant", "note": "applied the wording fix in tasks.md 3.2" },
+  { "id": "gate:validate: invalid frontmatter", "answer": "defer", "decided_by": "human" }
+]
+```
+
 If changes were made, offer to re-run `/reviewer:spec-dual` to confirm.
 
 Retain `history` and `answers` for Step 6. When nothing was in `needsHuman`, `answers` is `[]`.
@@ -190,8 +206,8 @@ Do all of it in ONE Bash call. The Bash tool keeps no shell variable from one ca
 { "ready", "enginesClean", "reason", "rounds", "fixRounds", "needsHuman" (a count) }> }`, and runs, in this order:
 
 1. `apply-answers.cjs` settles every `escalated` or `open` row of an answered root, in every round (a re-reported issue leaves one row per round): `fix` becomes `fixed`,
-   `accept` becomes `accepted`, `defer` stays `escalated`, and a `note` goes onto the settled rows. Rows already settled are left alone. An answer that matches no row
-   (a gate regression) is reported as unmatched and does not stop the others. If an answer is malformed, none are applied and the rows are logged with the Workflow's outcomes.
+   `accept` becomes `accepted`, `defer` stays `escalated`, and the answer's `note`, `decided_by` and `followed_recommendation` go onto the settled rows (a deferred row records none). Rows already settled are left alone. An answer that matches no row
+   (a gate regression) is reported as unmatched and does not stop the others. If an answer is malformed (a missing `decided_by`, an override without a note, `followed_recommendation` on an `assistant` answer), none are applied and the rows are logged with the Workflow's outcomes.
 2. `fold-findings.cjs` folds each round's union (one entry per defect: two engines naming one issue at one location, or sharing a `pattern`, become one row with both engines).
 3. `log-findings.cjs` logs each round with its `round` and the run id. A round that fails does not stop the others.
 4. `record-run.cjs` appends one row to `runs.jsonl`, next to `history.jsonl`: the rounds, whether it was ready, why it stopped, how many answers of each kind, which engines
@@ -207,11 +223,11 @@ The run id is the `runId` in the Workflow tool's result (it starts with `wf_`). 
 together, and it differs on every re-run of the same change. If the result shows no `runId`, pass `--run-id ""` and the script makes one.
 
 It prints one JSON line, `{ run_id, settled, unmatched, rounds, recorded, warnings }`. Report in one line how many rows the user's answers settled and the
-`run_id`; name any `unmatched` ids, any failed round, and any `warnings` (for example that the answers were not applied or the runtime record was not found).
+`run_id`; name any `unmatched` ids, any failed round, and any `warnings` (for example that the answers were not applied, with the reason it gives such as a missing `decided_by`, or that the runtime record was not found). If the answers were not applied, tell the user; do not re-run Step 6 to repair it, because that would log every row twice.
 The script auto-detects the target file (`openspec/reviews/history.jsonl` in Spectra repos,
 `.claude/reviewer/history.jsonl` otherwise). Logging is best-effort: it never fails or repeats the review, but it is never silent either: the exit code is 1 when a step failed,
 so say so instead of passing over it.
 
 Findings include `category`, `engine` (`claude` or `codex`), `engines` (both engines when both raised it),
-`pattern` and `outcome` — pass them through unchanged; `root` is workflow data and is dropped when logging, a `note` is kept. The fold unions
+`pattern` and `outcome` — pass them through unchanged; `root` is workflow data and is dropped when logging; `note`, `decided_by` and `followed_recommendation` are kept. The fold unions
 `engines` (a member still `escalated` keeps the whole row escalated) and the logging script persists the rows.
