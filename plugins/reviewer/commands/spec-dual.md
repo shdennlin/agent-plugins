@@ -168,7 +168,7 @@ A `needsHuman` entry whose id is not a finding root (a gate regression has an id
 
 `decided_by` is required on every answer and is never filled in for you: a missing one makes Step 6 apply none of the answers.
 - `human`: the user chose it, by picking an option or in their own words.
-- `assistant`: you resolved the item yourself without asking (for example you applied a fix on your own judgement). Say so; never record your own decision as the user's. `accept` is the user's call by definition (a real issue the user chose to live with), so an `accept` is always `human`: ask instead of accepting for them.
+- `assistant`: you resolved the item yourself without asking (for example you applied a fix on your own judgement). Say so; never record your own decision as the user's. `accept` is the user's call by definition (a real issue the user chose to live with), so record an `accept` as `human`, and ask the user instead of accepting for them. The script does not check this.
 
 `followed_recommendation` is only for a `human` answer: `true` when the user picked the option you labelled `(Recommended)`, `false` when they picked another option or wrote their own, and left out when you marked no option. Never set it on an `assistant` answer.
 A `false` needs a `note`, one line of at most 200 characters: the user's own reason in their own words if they gave one; if they gave none, the option they chose (`chose: <option>`). Never invent a reason, and never ask a second question just for a note. Any other `note` is optional and belongs to whoever `decided_by` names.
