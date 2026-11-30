@@ -68,6 +68,7 @@ const typeOk = (t, v) => {
   switch (t) {
     case 'null': return v === null
     case 'string': return typeof v === 'string'
+    case 'boolean': return typeof v === 'boolean'
     case 'integer': return Number.isInteger(v)
     case 'array': return Array.isArray(v)
     case 'object': return v !== null && typeof v === 'object' && !Array.isArray(v)
@@ -216,6 +217,29 @@ const HISTORY_LOCATION = {
 // chose to live with), residual (still open when the loop ended), unknown (migrated or logged without
 // a fix loop's result).
 const OUTCOMES = ['open', 'fixed', 'escalated', 'dismissed', 'accepted', 'residual', 'unknown']
+// Who chose the outcome of a row that a Step 5 answer settled. A row the workflow settled on its own (the fixer applied
+// it) carries neither field. `followed_recommendation` is only meaningful for a human: an assistant that decides is
+// acting on its own recommendation. Overriding the recommendation is the most informative answer there is, so it must say why.
+const DECIDERS = ['human', 'assistant']
+const SETTLED_BY_DECISION = ['fixed', 'accepted', 'dismissed']
+// One rule for an answer (apply-answers: requireDecider, and its types are checked here) and for a stored row (validateHistoryRow:
+// checkShape has already checked the types, so shape is false and a wrong value is reported once). Every message names its field.
+function decisionProblems(d, { requireDecider = false, shape = true } = {}) {
+  const out = []
+  const has = (k) => d[k] !== undefined
+  if (!has('decided_by')) {
+    if (requireDecider) out.push('decided_by: required (human or assistant)')
+    if (has('followed_recommendation')) out.push('followed_recommendation: needs decided_by: human')
+    return out
+  }
+  if (shape && !DECIDERS.includes(d.decided_by)) out.push(`decided_by: must be one of ${DECIDERS.join(', ')} (got ${JSON.stringify(d.decided_by)})`)
+  if (has('followed_recommendation')) {
+    if (typeof d.followed_recommendation !== 'boolean') { if (shape) out.push('followed_recommendation: must be true or false') }
+    else if (d.decided_by !== 'human') out.push('followed_recommendation: only for decided_by: human (an assistant that decides is acting on its own recommendation)')
+    else if (d.followed_recommendation === false && !(typeof d.note === 'string' && d.note.trim())) out.push('note: required when followed_recommendation is false (say why the recommendation was overridden)')
+  }
+  return out
+}
 const HISTORY_ROW = {
   type: 'object',
   properties: {
@@ -234,7 +258,9 @@ const HISTORY_ROW = {
     locations: { type: 'array', items: HISTORY_LOCATION, minItems: 1 },
     pattern: { type: ['string', 'null'] },
     outcome: { type: 'string', enum: OUTCOMES },
-    note: { type: 'string', maxLength: 200 },          // optional one-line reason for a human decision
+    note: { type: 'string', maxLength: 200 },          // optional one-line reason for a decision (required when a human overrides the recommendation)
+    decided_by: { type: 'string', enum: DECIDERS },    // who chose the outcome; only on a row an answer settled
+    followed_recommendation: { type: 'boolean' },      // human decisions only: did the human take the option the assistant recommended
   },
   required: ['v', 'ts', 'change', 'source', 'round', 'run_id', 'engine', 'engines', 'severity', 'category', 'title', 'location', 'locations', 'pattern', 'outcome'],
   additionalProperties: false,
@@ -255,6 +281,10 @@ function validateHistoryRow(row) {
     out.push(`engine: must be one of ${ENGINES.join(', ')} or other:<skill> (got ${JSON.stringify(row.engine)})`)
   }
   if (Array.isArray(row.engines)) row.engines.forEach((e, i) => { if (typeof e === 'string' && e && !engineOk(e)) out.push(`engines[${i}]: must be one of ${ENGINES.join(', ')} or other:<skill>`) })
+  out.push(...decisionProblems(row, { shape: false }))
+  if (row.decided_by !== undefined && !SETTLED_BY_DECISION.includes(row.outcome)) {
+    out.push(`decided_by: only a row a decision settled (${SETTLED_BY_DECISION.join(', ')}) carries it (outcome is ${JSON.stringify(row.outcome)})`)
+  }
   return out
 }
 
@@ -292,4 +322,4 @@ function validateVerify(report, mergedIds) {
   return out
 }
 
-module.exports = { REPORT_SCHEMA, SEVERITIES, validateReport, normalizePath, HISTORY_ROW, HISTORY_LOCATION, OUTCOMES, ENGINES, validateHistoryRow, normalizeChange, VERIFY_SCHEMA, VERIFY_STATUSES, validateVerify }
+module.exports = { REPORT_SCHEMA, SEVERITIES, validateReport, normalizePath, HISTORY_ROW, HISTORY_LOCATION, OUTCOMES, DECIDERS, decisionProblems, ENGINES, validateHistoryRow, normalizeChange, VERIFY_SCHEMA, VERIFY_STATUSES, validateVerify }
