@@ -27,7 +27,7 @@ const payload = (extra = {}) => ({
     { round: 1, findings: [F('No rollback owner named', 'R1-1', 'escalated'), F('Typo in heading', 'R1-2', 'fixed', { location: 'proposal.md §1' })] },
     { round: 2, findings: [F('Rollback owner undefined in tasks', 'R1-1', 'escalated', { location: 'tasks.md §2' })], degraded: true, enginesDown: ['codex'] },
   ],
-  answers: [{ id: 'R1-1', answer: 'accept', note: 'owned by platform' }, { id: GATE, answer: 'defer' }],
+  answers: [{ id: 'R1-1', answer: 'accept', decided_by: 'human', followed_recommendation: false, note: 'owned by platform' }, { id: GATE, answer: 'defer', decided_by: 'human' }],
   result: { ready: false, enginesClean: true, reason: '2 blockers need human judgement', rounds: 2, fixRounds: 1, needsHuman: 2 },
   ...extra,
 })
@@ -46,7 +46,7 @@ test('one call settles the answers, folds and logs every round, and records the 
   const rows = lines(history)
   assert.ok(rows.every((x) => x.run_id === 'wf_fin-1'), 'every history row carries the run id')
   const owner = rows.filter((x) => /rollback owner/i.test(x.title))
-  assert.equal(owner.length, 2); assert.ok(owner.every((x) => x.outcome === 'accepted' && x.note === 'owned by platform'))
+  assert.equal(owner.length, 2); assert.ok(owner.every((x) => x.outcome === 'accepted' && x.note === 'owned by platform' && x.decided_by === 'human' && x.followed_recommendation === false), 'the decision reaches every row of the answered root')
   assert.equal(rows.find((x) => /Typo/.test(x.title)).outcome, 'fixed')
   const [rr] = lines(runs)
   assert.equal(rr.run_id, 'wf_fin-1'); assert.equal(rr.tokens, 4242); assert.equal(rr.agents, 13); assert.equal(rr.settled, 2)
@@ -75,7 +75,7 @@ test('a round that cannot be logged is reported and the other rounds still are; 
 
 test('a malformed answer does not stop the logging: the rows go in with the workflow outcomes, and the output says the answers were not applied', () => {
   const { dir, history } = repo()
-  const r = run(['--change', 'x', '--run-id', 'wf_bad'], payload({ answers: [{ id: 'R1-1', answer: 'maybe' }] }), dir, { RV_PROJECTS_DIR: projects() })
+  const r = run(['--change', 'x', '--run-id', 'wf_bad'], payload({ answers: [{ id: 'R1-1', answer: 'maybe', decided_by: 'human' }] }), dir, { RV_PROJECTS_DIR: projects() })
   assert.equal(r.status, 1)
   const o = out(r)
   assert.ok(o.warnings.some((w) => /answers were not applied/.test(w)), JSON.stringify(o.warnings))
@@ -84,13 +84,22 @@ test('a malformed answer does not stop the logging: the rows go in with the work
 
 test('an answer that apply-answers rejects but record-run accepts (a non-string note) still fails the run on its own', () => {
   const { dir } = repo()
-  const r = run(['--change', 'x', '--run-id', 'wf_note'], payload({ answers: [{ id: 'R1-1', answer: 'accept', note: 42 }] }), dir, { RV_PROJECTS_DIR: projects() })
+  const r = run(['--change', 'x', '--run-id', 'wf_note'], payload({ answers: [{ id: 'R1-1', answer: 'accept', decided_by: 'human', note: 42 }] }), dir, { RV_PROJECTS_DIR: projects() })
   const o = out(r)
   assert.equal(o.recorded, true, 'the run row itself is fine')
   assert.ok(o.warnings.some((w) => /answers were not applied/.test(w)))
   assert.equal(r.status, 1, 'an answer that was not applied must not exit 0')
 })
 
+test('an answer that forgets decided_by is the likely mistake: it fails loudly (exit 1, named in the warning), no answer is applied, and nothing is lost: every row is still logged and the run still recorded', () => {
+  const { dir, history, runs } = repo()
+  const r = run(['--change', 'x', '--run-id', 'wf_nodec'], payload({ answers: [{ id: 'R1-1', answer: 'accept', note: 'owned by platform' }] }), dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(r.status, 1)
+  const o = out(r)
+  assert.ok(o.warnings.some((w) => /answers were not applied.*decided_by/.test(w)), JSON.stringify(o.warnings))
+  assert.equal(lines(history).length, 3, 'all rows logged'); assert.ok(lines(history).every((x) => !('decided_by' in x)), 'and none claims a decision')
+  assert.equal(o.recorded, true); assert.equal(lines(runs).length, 1)
+})
 test('a round with no findings is skipped: nothing is folded or logged for it', () => {
   const { dir, history } = repo()
   const p = payload(); p.history.splice(1, 0, { round: 2, findings: [] }); p.history[2].round = 3
