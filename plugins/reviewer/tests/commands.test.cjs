@@ -291,6 +291,15 @@ test('spec-dual Step 5 has the assistant mark its recommendation, record decided
   assert.match(s6, /its row stays `escalated`/, 'and says what happens to the row of a rejected answer')
   assert.match(s6, /twice|not re-run|do not re-run/i, 'and says not to re-run Step 6 to repair it')
 })
+test('spec-dual Step 5 says how to keep the options even-handed, concretely, because "similar length" was not followed (recommended 128 characters on average against 65)', () => {
+  const sd = read('commands/spec-dual.md')
+  const s5 = sd.slice(sd.indexOf('### Step 5'), sd.indexOf('### Step 6'))
+  assert.match(s5, /the same number of sentences/, 'a countable rule instead of "similar length"')
+  assert.match(s5, /say what it costs, the recommended one too/, 'every option, the recommended one included, states its cost')
+  assert.match(s5, /reason you recommend it[^.]*last sentence/i, 'the case for the recommendation is one sentence, not extra sentences')
+  assert.match(s5, /a longer or more favourable description is a nudge, not information/)
+  assert.ok(!/describe the options at similar length/.test(s5), 'the vague wording is gone')
+})
 test('the answer examples in spec-dual Step 5 obey the rules the script enforces', () => {
   const { decisionProblems } = require('../mcp/schema.cjs')
   const sd = read('commands/spec-dual.md')
