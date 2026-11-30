@@ -30,6 +30,7 @@ run_id from --run-id (else the row's, else null), outcome from the row, else --o
 note (optional): one line, at most 200 characters, the reason for a decision; blank or missing writes no key.
 decided_by (optional): human | assistant, who chose the outcome of a row a Step 5 answer settled (fixed, accepted, dismissed).
 followed_recommendation (optional, human only): true | false, whether the human took the assistant's recommendation; false needs a note.
+stance (optional, human only): agreed | deferred | overrode, how the human met the assistant's recommendation (deferred: they could not judge); overrode needs a note.
 Null or missing writes no key; a value that breaks the rules makes that row invalid.`
 }
 
@@ -96,6 +97,7 @@ function decisionOf(row) {
   const out = {}
   if (row.decided_by !== undefined && row.decided_by !== null) out.decided_by = row.decided_by
   if (row.followed_recommendation !== undefined && row.followed_recommendation !== null) out.followed_recommendation = row.followed_recommendation
+  if (row.stance !== undefined && row.stance !== null) out.stance = row.stance
   return out
 }
 

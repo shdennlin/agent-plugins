@@ -164,3 +164,34 @@ test('--run-id must carry a value: an empty or missing one is an error, never a 
   const ok = run(CJS, ['--change', 'x', '--source', 'spec-dual', '--run-id', 'wf_ok-1'], JSON.stringify([good()]), dir)
   assert.equal(ok.status, 0, ok.stderr); assert.equal(rows(history)[0].run_id, 'wf_ok-1')
 })
+
+test('stance goes into the row as given (agreed, deferred, overrode with its note); null or missing writes no key', () => {
+  const { dir, history } = repo()
+  const r = run(CJS, ['--change', 'x', '--source', 'spec-dual'], JSON.stringify([
+    good({ title: 'A', outcome: 'accepted', decided_by: 'human', stance: 'agreed' }),
+    good({ title: 'B', outcome: 'fixed', decided_by: 'human', stance: 'deferred' }),
+    good({ title: 'C', outcome: 'fixed', decided_by: 'human', stance: 'overrode', note: 'chose: the other option' }),
+    good({ title: 'D', outcome: 'fixed', decided_by: 'human', stance: null }),
+    good({ title: 'E', outcome: 'fixed', decided_by: 'assistant' }),
+  ]), dir)
+  assert.equal(r.status, 0, r.stderr)
+  const [a, b, c, d, e] = rows(history)
+  assert.deepEqual([a.stance, b.stance, c.stance, c.note], ['agreed', 'deferred', 'overrode', 'chose: the other option'])
+  assert.ok(!('stance' in d) && !('stance' in e), 'null or missing writes no key')
+})
+test('a stance that breaks the rules makes that row invalid, named by position: a wrong value, an assistant with a stance, an override without a note', () => {
+  const { dir, history } = repo()
+  const r = run(CJS, ['--change', 'x', '--source', 'spec-dual'], JSON.stringify([
+    good({ title: 'ok', outcome: 'fixed', decided_by: 'human', stance: 'agreed' }),
+    good({ title: 'bad-value', outcome: 'fixed', decided_by: 'human', stance: 'followed' }),
+    good({ title: 'assistant-stance', outcome: 'fixed', decided_by: 'assistant', stance: 'agreed' }),
+    good({ title: 'override-no-note', outcome: 'fixed', decided_by: 'human', stance: 'overrode' }),
+  ]), dir)
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(rows(history).map((x) => x.title), ['ok'])
+  for (const [i, field] of [[1, 'stance'], [2, 'stance'], [3, 'note']]) assert.match(r.stderr + r.stdout, new RegExp(`row ${i} rejected: ${field}`))
+})
+test('the usage text documents stance', () => {
+  const r = run(CJS, ['--help'], '', process.cwd())
+  assert.match(r.stdout + r.stderr, /stance/); assert.match(r.stdout + r.stderr, /deferred/)
+})

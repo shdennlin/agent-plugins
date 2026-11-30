@@ -101,3 +101,16 @@ test('CLI: stdin array → stdout {findings, folded}; a non-array is exit 1', ()
   assert.equal(out.findings.length, 1); assert.equal(out.folded, 1)
   assert.equal(spawnSync('node', [SCRIPT], { input: '{"x":1}', encoding: 'utf8' }).status, 1)
 })
+
+test('stance travels with the decision: kept with its outcome, dropped when an escalated member overrides it, adopted from a lower member, and two different stances leave none', () => {
+  const S = (stance, extra = {}) => ({ decided_by: 'human', stance, ...extra })
+  const fold = (members) => foldFindings(members.map(([sev, eng, extra]) => F('Missing non-goals', 'proposal.md:1', sev, eng, { outcome: 'fixed', ...extra }))).findings[0]
+  assert.equal(fold([['HIGH', 'claude', S('agreed')], ['LOW', 'codex', {}]]).stance, 'agreed')
+  assert.equal(fold([['HIGH', 'claude', {}], ['MEDIUM', 'codex', S('deferred')]]).stance, 'deferred', 'a lower member\'s stance is not lost to member order')
+  const over = foldFindings([F('Missing non-goals', 'proposal.md:1', 'HIGH', 'claude', { outcome: 'accepted', ...S('agreed') }), F('Missing non-goals', 'proposal.md:1', 'LOW', 'codex', { outcome: 'escalated' })]).findings[0]
+  assert.equal(over.outcome, 'escalated'); assert.ok(!('stance' in over) && !('decided_by' in over))
+  const split = fold([['HIGH', 'claude', S('agreed')], ['LOW', 'codex', S('deferred')]])
+  assert.ok(!('stance' in split) && !('decided_by' in split), 'agreed and deferred are different evidence: the row claims neither')
+  const same = fold([['HIGH', 'claude', S('overrode', { note: 'one' })], ['LOW', 'codex', S('overrode', { note: 'two' })]])
+  assert.deepEqual([same.stance, same.note], ['overrode', 'one'])
+})
