@@ -34,7 +34,7 @@ function answerProblem(a) {
   if (!a || typeof a !== 'object' || typeof a.id !== 'string' || !a.id) return 'every answer needs an id (the root of the finding)'
   if (typeof a.answer !== 'string' || !Object.hasOwn(MAP, a.answer)) return `answer must be one of: ${Object.keys(MAP).join(', ')} (got ${JSON.stringify(a.answer)})`
   if (a.note !== undefined && typeof a.note !== 'string') return 'note must be a string'
-  const problems = decisionProblems(a, { requireDecider: true })
+  const problems = decisionProblems(a, { requireDecider: true, accepting: a.answer === 'accept' })
   return problems.length ? problems.join('; ') : null
 }
 

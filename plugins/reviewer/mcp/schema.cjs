@@ -224,7 +224,9 @@ const DECIDERS = ['human', 'assistant']
 const SETTLED_BY_DECISION = ['fixed', 'accepted', 'dismissed']
 // One rule for an answer (apply-answers: requireDecider, and its types are checked here) and for a stored row (validateHistoryRow:
 // checkShape has already checked the types, so shape is false and a wrong value is reported once). Every message names its field.
-function decisionProblems(d, { requireDecider = false, shape = true } = {}) {
+// `accepting`: this decision accepts a real issue (an `accept` answer, or an `accepted` row). `accepted` means "a real issue the human
+// chose to live with", and later judgements of noise read it as a human label, so an assistant cannot be the one who accepts.
+function decisionProblems(d, { requireDecider = false, shape = true, accepting = false } = {}) {
   const out = []
   const has = (k) => d[k] !== undefined
   if (!has('decided_by')) {
@@ -233,6 +235,7 @@ function decisionProblems(d, { requireDecider = false, shape = true } = {}) {
     return out
   }
   if (shape && !DECIDERS.includes(d.decided_by)) out.push(`decided_by: must be one of ${DECIDERS.join(', ')} (got ${JSON.stringify(d.decided_by)})`)
+  if (accepting && d.decided_by === 'assistant') out.push('decided_by: an accept is the user\'s choice by definition, so it must be human')
   if (has('followed_recommendation')) {
     if (typeof d.followed_recommendation !== 'boolean') { if (shape) out.push('followed_recommendation: must be true or false') }
     else if (d.decided_by !== 'human') out.push('followed_recommendation: only for decided_by: human (an assistant that decides is acting on its own recommendation)')
@@ -281,7 +284,7 @@ function validateHistoryRow(row) {
     out.push(`engine: must be one of ${ENGINES.join(', ')} or other:<skill> (got ${JSON.stringify(row.engine)})`)
   }
   if (Array.isArray(row.engines)) row.engines.forEach((e, i) => { if (typeof e === 'string' && e && !engineOk(e)) out.push(`engines[${i}]: must be one of ${ENGINES.join(', ')} or other:<skill>`) })
-  out.push(...decisionProblems(row, { shape: false }))
+  out.push(...decisionProblems(row, { shape: false, accepting: row.outcome === 'accepted' }))
   if (row.decided_by !== undefined && !SETTLED_BY_DECISION.includes(row.outcome)) {
     out.push(`decided_by: only a row a decision settled (${SETTLED_BY_DECISION.join(', ')}) carries it (outcome is ${JSON.stringify(row.outcome)})`)
   }

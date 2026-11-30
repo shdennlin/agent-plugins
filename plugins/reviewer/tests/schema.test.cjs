@@ -61,7 +61,7 @@ test('decided_by is optional, human or assistant; rows written before it existed
   assert.deepEqual(DECIDERS, ['human', 'assistant'])
   assert.ok(!HISTORY_ROW.required.includes('decided_by') && !HISTORY_ROW.required.includes('followed_recommendation'))
   assert.deepEqual(validateHistoryRow(decided()), [])
-  assert.deepEqual(validateHistoryRow(decided({ decided_by: 'assistant' })), [])
+  assert.deepEqual(validateHistoryRow(decided({ decided_by: 'assistant', outcome: 'fixed' })), [])
   assert.match(validateHistoryRow(decided({ decided_by: 'owner' })).join('\n'), /decided_by: /)
   assert.match(validateHistoryRow(decided({ decided_by: 7 })).join('\n'), /decided_by: /)
 })
@@ -92,6 +92,15 @@ test('the decision fields sit only on a row a decision settled (fixed, accepted,
     const noDecider = decided({ outcome, followed_recommendation: true }); delete noDecider.decided_by
     assert.match(validateHistoryRow(noDecider).join('\n'), /followed_recommendation: /, outcome)
   }
+})
+test('an accept is the user\'s choice by definition: a row accepted by the assistant is invalid, whoever else may fix or dismiss', () => {
+  assert.deepEqual(validateHistoryRow(decided({ outcome: 'accepted', decided_by: 'human' })), [])
+  assert.match(validateHistoryRow(decided({ outcome: 'accepted', decided_by: 'assistant' })).join('\n'), /decided_by: .*accept.*human/)
+  for (const outcome of ['fixed', 'dismissed']) assert.deepEqual(validateHistoryRow(decided({ outcome, decided_by: 'assistant' })), [], outcome)
+  assert.deepEqual(decisionProblems({ decided_by: 'human' }, { accepting: true }), [])
+  assert.match(decisionProblems({ decided_by: 'assistant' }, { accepting: true }).join('\n'), /^decided_by: .*accept.*human/)
+  assert.deepEqual(decisionProblems({ decided_by: 'assistant' }), [], 'only an accept needs a human')
+  assert.equal(validateHistoryRow(decided({ outcome: 'accepted', decided_by: 'assistant' })).length, 1, 'reported once')
 })
 test('decisionProblems is the one rule for an answer and for a row: the decider can be required, and every message names its field', () => {
   assert.deepEqual(decisionProblems({ decided_by: 'human', followed_recommendation: false, note: 'why' }), [])

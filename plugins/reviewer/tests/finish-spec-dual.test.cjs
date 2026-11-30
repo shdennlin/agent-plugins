@@ -103,6 +103,16 @@ test('forgetting decided_by on one answer costs that answer only: its row stays 
   assert.equal(o.recorded, true)
 })
 
+test('an accept the assistant tries to record is rejected: the issue stays escalated for the user, the exit is 1, the other answers settle', () => {
+  const { dir, history } = repo()
+  const answers = [{ id: 'R1-1', answer: 'accept', decided_by: 'assistant', note: 'low value' }, { id: 'R1-2', answer: 'fix', ...H({ followed_recommendation: true }) }]
+  const r = run(['--change', 'x', '--run-id', 'wf_acc'], payload({ answers }), dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(r.status, 1)
+  const o = out(r)
+  assert.deepEqual(o.rejected.map((x) => x.id), ['R1-1']); assert.match(o.rejected[0].reason, /accept.*human/)
+  assert.ok(lines(history).filter((x) => /rollback owner/i.test(x.title)).every((x) => x.outcome === 'escalated' && !('decided_by' in x)))
+  assert.ok(!lines(history).some((x) => x.outcome === 'accepted'), 'no accepted row without a human')
+})
 test('a non-string note is rejected as that answer\'s problem and still fails the run (exit 1)', () => {
   const { dir } = repo()
   const r = run(['--change', 'x', '--run-id', 'wf_note'], payload({ answers: [{ id: 'R1-1', answer: 'accept', ...H({ note: 42 }) }] }), dir, { RV_PROJECTS_DIR: projects() })

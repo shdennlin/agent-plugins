@@ -158,6 +158,7 @@ const MALFORMED = [
   ['a missing decided_by (a gate-regression id)', { id: GATE_ID, answer: 'defer' }, /decided_by.*required/],
   ['a decided_by that is neither human nor assistant', { id: 'R1-1', answer: 'accept', decided_by: 'owner' }, /decided_by/],
   ['an assistant that claims it followed a recommendation', { id: 'R1-1', answer: 'fix', decided_by: 'assistant', followed_recommendation: true }, /followed_recommendation.*human/],
+  ['an accept decided by the assistant (accepting a real issue is the user\'s call)', { id: 'R1-1', answer: 'accept', decided_by: 'assistant', note: 'low value' }, /accept.*human/],
   ['a followed_recommendation that is not a boolean', { id: 'R1-1', answer: 'fix', decided_by: 'human', followed_recommendation: 'yes', note: 'x' }, /followed_recommendation/],
   ['an override with no note', { id: 'R1-1', answer: 'fix', decided_by: 'human', followed_recommendation: false }, /note.*required/],
   ['an override whose note is whitespace only, however long (cutting it to 200 characters would make it look like a reason)', { id: 'R1-1', answer: 'fix', decided_by: 'human', followed_recommendation: false, note: ' '.repeat(300) }, /note.*required/],
@@ -208,4 +209,11 @@ test('nothing wrong with the answers but unreadable input is still fatal: exit 1
     const r = run(input)
     assert.equal(r.status, 1, JSON.stringify(input).slice(0, 60)); assert.equal(r.stdout, '')
   }
+})
+
+test('only an accept needs a human: the assistant may still fix or defer on its own, and a human may accept', () => {
+  const o = out(run({ history: history(), answers: [{ id: 'R1-1', answer: 'fix', decided_by: 'assistant', note: 'applied' }, { id: 'R1-2', answer: 'defer', decided_by: 'assistant' }] }))
+  assert.deepEqual(o.rejected, []); assert.equal(o.history[0].findings[0].decided_by, 'assistant')
+  const h = out(run({ history: history(), answers: [A('R1-1', 'accept')] }))
+  assert.deepEqual(h.rejected, []); assert.equal(h.history[0].findings[0].outcome, 'accepted')
 })

@@ -141,13 +141,14 @@ test('a row whose decision fields break the rules is invalid, named and dropped 
     good({ title: 'assistant-followed', outcome: 'fixed', decided_by: 'assistant', followed_recommendation: true }),
     good({ title: 'override-no-note', outcome: 'fixed', decided_by: 'human', followed_recommendation: false }),
     good({ title: 'unsettled', outcome: 'escalated', decided_by: 'human' }),
+    good({ title: 'assistant-accepted', outcome: 'accepted', decided_by: 'assistant' }),
   ]), dir)
   assert.equal(r.status, 0, r.stderr)
   assert.deepEqual(rows(history).map((x) => x.title), ['ok'])
   const msg = r.stderr + r.stdout
   for (const f of ['decided_by', 'followed_recommendation', 'note']) assert.match(msg, new RegExp(f))
   // rejected rows are named by their position in the batch (row 0 is the valid one)
-  for (const [i, field] of [[1, 'decided_by'], [2, 'followed_recommendation'], [3, 'note'], [4, 'decided_by']]) assert.match(msg, new RegExp(`row ${i} rejected: ${field}`))
+  for (const [i, field] of [[1, 'decided_by'], [2, 'followed_recommendation'], [3, 'note'], [4, 'decided_by'], [5, 'decided_by']]) assert.match(msg, new RegExp(`row ${i} rejected: ${field}`))
 })
 test('the usage text documents decided_by and followed_recommendation next to note', () => {
   const r = run(CJS, ['--help'], '', process.cwd())
