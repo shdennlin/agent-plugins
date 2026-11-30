@@ -48,6 +48,24 @@ test('outcome: escalated wins over the others in a fold; engine defaults to clau
   assert.equal(out.findings[0].outcome, 'escalated')
   assert.equal(out.findings[1].engine, 'claude'); assert.deepEqual(out.findings[1].engines, ['claude'])
 })
+const DEC = { decided_by: 'human', followed_recommendation: false, note: 'a total bound is cheaper than per-field caps' }
+test('decision fields travel with the outcome they explain: kept when the folded row keeps its worst member\'s outcome, dropped when an escalated member overrides it', () => {
+  const kept = foldFindings([F('Missing non-goals', 'proposal.md:1', 'HIGH', 'claude', { outcome: 'accepted', ...DEC }), F('Missing non-goals', 'proposal.md:1', 'LOW', 'codex', { outcome: 'accepted' })])
+  assert.equal(kept.findings[0].outcome, 'accepted')
+  assert.equal(kept.findings[0].decided_by, 'human'); assert.equal(kept.findings[0].followed_recommendation, false); assert.equal(kept.findings[0].note, DEC.note)
+  const over = foldFindings([F('Missing non-goals', 'proposal.md:1', 'HIGH', 'claude', { outcome: 'accepted', ...DEC }), F('Missing non-goals', 'proposal.md:1', 'LOW', 'codex', { outcome: 'escalated' })])
+  assert.equal(over.findings[0].outcome, 'escalated', 'a member still in the human hands keeps the row escalated')
+  for (const k of ['decided_by', 'followed_recommendation', 'note']) assert.ok(!(k in over.findings[0]), `${k} explained an outcome the row no longer has`)
+})
+test('a folded row never carries a decision field the schema would reject: every outcome a fold can produce validates', () => {
+  const { validateHistoryRow } = require('../mcp/schema.cjs')
+  const base = { v: 3, ts: '2026-11-27T00:00:00Z', change: 'x', source: 'spec-dual', round: 1, run_id: 'r', pattern: null, locations: [{ path: 'proposal.md', line: 1 }] }
+  for (const other of ['escalated', 'fixed', 'open', 'residual']) {
+    const out = foldFindings([F('Missing non-goals', 'proposal.md:1', 'HIGH', 'claude', { outcome: 'accepted', ...DEC }), F('Missing non-goals', 'proposal.md:1', 'LOW', 'codex', { outcome: other })]).findings[0]
+    const row = { ...base, engine: out.engine, engines: out.engines, severity: out.severity, category: out.category, title: out.title, location: out.location, outcome: out.outcome, ...(out.decided_by ? { decided_by: out.decided_by, followed_recommendation: out.followed_recommendation, note: out.note } : {}) }
+    assert.deepEqual(validateHistoryRow(row), [], `accepted + ${other} → ${out.outcome}`)
+  }
+})
 test('outcome: accepted survives a fold on its own; a folded member still escalated keeps the whole row escalated', () => {
   const alone = foldFindings([F('Missing non-goals', 'proposal.md:1', 'HIGH', 'claude', { outcome: 'accepted' }), F('Missing non-goals', 'proposal.md:1', 'LOW', 'codex', { outcome: 'accepted' })])
   assert.equal(alone.findings[0].outcome, 'accepted')
