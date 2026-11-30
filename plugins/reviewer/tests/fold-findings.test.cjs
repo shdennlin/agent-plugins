@@ -48,43 +48,43 @@ test('outcome: escalated wins over the others in a fold; engine defaults to clau
   assert.equal(out.findings[0].outcome, 'escalated')
   assert.equal(out.findings[1].engine, 'claude'); assert.deepEqual(out.findings[1].engines, ['claude'])
 })
-const DEC = { decided_by: 'human', followed_recommendation: false, note: 'a total bound is cheaper than per-field caps' }
+const DEC = { decided_by: 'human', stance: 'overrode', note: 'a total bound is cheaper than per-field caps' }
 test('decision fields travel with the outcome they explain: kept when the folded row keeps its worst member\'s outcome, dropped when an escalated member overrides it', () => {
   const kept = foldFindings([F('Missing non-goals', 'proposal.md:1', 'HIGH', 'claude', { outcome: 'accepted', ...DEC }), F('Missing non-goals', 'proposal.md:1', 'LOW', 'codex', { outcome: 'accepted' })])
   assert.equal(kept.findings[0].outcome, 'accepted')
-  assert.equal(kept.findings[0].decided_by, 'human'); assert.equal(kept.findings[0].followed_recommendation, false); assert.equal(kept.findings[0].note, DEC.note)
+  assert.equal(kept.findings[0].decided_by, 'human'); assert.equal(kept.findings[0].stance, 'overrode'); assert.equal(kept.findings[0].note, DEC.note)
   const over = foldFindings([F('Missing non-goals', 'proposal.md:1', 'HIGH', 'claude', { outcome: 'accepted', ...DEC }), F('Missing non-goals', 'proposal.md:1', 'LOW', 'codex', { outcome: 'escalated' })])
   assert.equal(over.findings[0].outcome, 'escalated', 'a member still in the human hands keeps the row escalated')
-  for (const k of ['decided_by', 'followed_recommendation', 'note']) assert.ok(!(k in over.findings[0]), `${k} explained an outcome the row no longer has`)
+  for (const k of ['decided_by', 'stance', 'note']) assert.ok(!(k in over.findings[0]), `${k} explained an outcome the row no longer has`)
 })
-const HUM = (extra = {}) => ({ decided_by: 'human', followed_recommendation: true, ...extra })
+const HUM = (extra = {}) => ({ decided_by: 'human', stance: 'agreed', ...extra })
 test('members settled by different decisions: one distinct decision survives, conflicting ones leave the row with no decision rather than a mislabel', () => {
   const same = (members) => foldFindings(members.map(([sev, eng, extra]) => F('Missing non-goals', 'proposal.md:1', sev, eng, { outcome: 'fixed', ...extra }))).findings[0]
   // the worst member was settled by the fixer (no decision) and a lower one by the human: the human decision is not lost to member order
-  const adopt = same([['HIGH', 'claude', {}], ['MEDIUM', 'codex', HUM({ followed_recommendation: false, note: 'a total bound is cheaper' })]])
-  assert.deepEqual([adopt.decided_by, adopt.followed_recommendation, adopt.note], ['human', false, 'a total bound is cheaper'])
+  const adopt = same([['HIGH', 'claude', {}], ['MEDIUM', 'codex', HUM({ stance: 'overrode', note: 'a total bound is cheaper' })]])
+  assert.deepEqual([adopt.decided_by, adopt.stance, adopt.note], ['human', 'overrode', 'a total bound is cheaper'])
   // the assistant decided the worst member and the human overrode a lower one: no single decider describes the row
-  const mixed = same([['HIGH', 'claude', { decided_by: 'assistant', note: 'applied the wording fix' }], ['MEDIUM', 'codex', HUM({ followed_recommendation: false, note: 'chose: the other option' })]])
-  for (const k of ['decided_by', 'followed_recommendation', 'note']) assert.ok(!(k in mixed), `${k}: a row built from an assistant decision and a human one must not claim either`)
+  const mixed = same([['HIGH', 'claude', { decided_by: 'assistant', note: 'applied the wording fix' }], ['MEDIUM', 'codex', HUM({ stance: 'overrode', note: 'chose: the other option' })]])
+  for (const k of ['decided_by', 'stance', 'note']) assert.ok(!(k in mixed), `${k}: a row built from an assistant decision and a human one must not claim either`)
   // the reverse order must not turn an assistant decision into a human one
   const reverse = same([['HIGH', 'claude', HUM()], ['LOW', 'codex', { decided_by: 'assistant' }]])
   assert.ok(!('decided_by' in reverse), 'a human row that also holds an assistant decision does not claim to be human')
   // no recommendation was marked for either, so only the decider tells them apart
   const noRec = same([['HIGH', 'claude', { decided_by: 'human' }], ['LOW', 'codex', { decided_by: 'assistant' }]])
   assert.ok(!('decided_by' in noRec), 'a human and an assistant decision with no recommendation flag still conflict')
-  // same decider but one followed and one overrode: the followed flag has no single value
-  const split = same([['HIGH', 'claude', HUM()], ['LOW', 'codex', HUM({ followed_recommendation: false, note: 'chose: the other option' })]])
-  assert.ok(!('followed_recommendation' in split) && !('decided_by' in split))
+  // same decider but one agreed and one overrode: the stance has no single value
+  const split = same([['HIGH', 'claude', HUM()], ['LOW', 'codex', HUM({ stance: 'overrode', note: 'chose: the other option' })]])
+  assert.ok(!('stance' in split) && !('decided_by' in split))
   // agreeing decisions stay
   const agree = same([['HIGH', 'claude', HUM({ note: 'one' })], ['LOW', 'codex', HUM({ note: 'two' })]])
-  assert.deepEqual([agree.decided_by, agree.followed_recommendation, agree.note], ['human', true, 'one'])
+  assert.deepEqual([agree.decided_by, agree.stance, agree.note], ['human', 'agreed', 'one'])
 })
 test('a folded row never carries a decision field the schema would reject: every outcome a fold can produce validates', () => {
   const { validateHistoryRow } = require('../mcp/schema.cjs')
   const base = { v: 3, ts: '2026-11-27T00:00:00Z', change: 'x', source: 'spec-dual', round: 1, run_id: 'r', pattern: null, locations: [{ path: 'proposal.md', line: 1 }] }
   for (const other of ['escalated', 'fixed', 'open', 'residual']) {
     const out = foldFindings([F('Missing non-goals', 'proposal.md:1', 'HIGH', 'claude', { outcome: 'accepted', ...DEC }), F('Missing non-goals', 'proposal.md:1', 'LOW', 'codex', { outcome: other })]).findings[0]
-    const row = { ...base, engine: out.engine, engines: out.engines, severity: out.severity, category: out.category, title: out.title, location: out.location, outcome: out.outcome, ...(out.decided_by ? { decided_by: out.decided_by, followed_recommendation: out.followed_recommendation, note: out.note } : {}) }
+    const row = { ...base, engine: out.engine, engines: out.engines, severity: out.severity, category: out.category, title: out.title, location: out.location, outcome: out.outcome, ...(out.decided_by ? { decided_by: out.decided_by, stance: out.stance, note: out.note } : {}) }
     assert.deepEqual(validateHistoryRow(row), [], `accepted + ${other} → ${out.outcome}`)
   }
 })

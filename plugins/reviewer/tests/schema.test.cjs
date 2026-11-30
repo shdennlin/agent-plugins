@@ -55,42 +55,28 @@ const { HISTORY_ROW, ENGINES, validateHistoryRow, normalizeChange, DECIDERS, STA
 const goodRow = () => ({ v: 3, ts: '2026-10-24T00:00:00Z', change: 'openspec/changes/x', source: 'result', round: 1, run_id: 'r1',
   engine: 'claude', engines: ['claude'], severity: 'HIGH', category: 'correctness', title: 't', location: 'a.py:f', locations: [{ path: 'a.py', symbol: 'f' }], pattern: 'int(', outcome: 'open' })
 test('a complete v3 row validates', () => assert.deepEqual(validateHistoryRow(goodRow()), []))
-// --- decided_by / followed_recommendation: who chose the outcome, and whether they took the assistant's recommendation
+// --- decided_by: who chose the outcome of a row an answer settled
 const decided = (extra = {}) => ({ ...goodRow(), outcome: 'accepted', decided_by: 'human', ...extra })
 test('decided_by is optional, human or assistant; rows written before it existed stay valid', () => {
   assert.deepEqual(DECIDERS, ['human', 'assistant'])
-  assert.ok(!HISTORY_ROW.required.includes('decided_by') && !HISTORY_ROW.required.includes('followed_recommendation'))
+  assert.ok(!HISTORY_ROW.required.includes('decided_by') && !HISTORY_ROW.required.includes('stance'))
   assert.deepEqual(validateHistoryRow(decided()), [])
   assert.deepEqual(validateHistoryRow(decided({ decided_by: 'assistant', outcome: 'fixed' })), [])
   assert.match(validateHistoryRow(decided({ decided_by: 'owner' })).join('\n'), /decided_by: /)
   assert.match(validateHistoryRow(decided({ decided_by: 7 })).join('\n'), /decided_by: /)
 })
-test('followed_recommendation is a boolean, and only a human decision can follow or override a recommendation', () => {
-  assert.deepEqual(validateHistoryRow(decided({ followed_recommendation: true })), [])
-  assert.match(validateHistoryRow(decided({ followed_recommendation: 'yes' })).join('\n'), /followed_recommendation: /, 'a string is not a boolean')
-  assert.match(validateHistoryRow(decided({ followed_recommendation: 1 })).join('\n'), /followed_recommendation: /)
-  assert.match(validateHistoryRow(decided({ decided_by: 'assistant', followed_recommendation: true })).join('\n'), /followed_recommendation: .*human/, 'the assistant deciding is its own recommendation')
-  const noDecider = goodRow(); noDecider.outcome = 'fixed'; noDecider.followed_recommendation = true
-  assert.match(validateHistoryRow(noDecider).join('\n'), /followed_recommendation: .*decided_by/)
-})
 test('a wrong value is reported once, not once by the shape check and again by the decision rule', () => {
   assert.equal(validateHistoryRow(decided({ decided_by: 'owner' })).length, 1)
-  assert.equal(validateHistoryRow(decided({ followed_recommendation: 'yes' })).length, 1)
+  assert.equal(validateHistoryRow(decided({ stance: 'maybe' })).length, 1)
   assert.equal(decisionProblems({ decided_by: 'owner' }).length, 1, 'an answer has no shape check before it, so the rule reports it itself')
-  assert.equal(decisionProblems({ decided_by: 'human', followed_recommendation: 'yes' }).length, 1)
-})
-test('overriding the recommendation needs a note saying why; following it does not', () => {
-  assert.match(validateHistoryRow(decided({ followed_recommendation: false })).join('\n'), /note: .*required.*followed_recommendation/)
-  assert.match(validateHistoryRow(decided({ followed_recommendation: false, note: '   ' })).join('\n'), /note: .*required/, 'a blank note is no reason')
-  assert.deepEqual(validateHistoryRow(decided({ followed_recommendation: false, note: 'a bound is cheaper than a per-field cap' })), [])
-  assert.deepEqual(validateHistoryRow(decided({ followed_recommendation: true })), [])
+  assert.equal(decisionProblems({ decided_by: 'human', stance: 'maybe' }).length, 1)
 })
 test('the decision fields sit only on a row a decision settled (fixed, accepted, dismissed), never on an escalated or still-open one', () => {
   for (const outcome of ['fixed', 'accepted', 'dismissed']) assert.deepEqual(validateHistoryRow(decided({ outcome })), [], outcome)
   for (const outcome of ['escalated', 'open', 'residual', 'unknown']) {
     assert.match(validateHistoryRow(decided({ outcome })).join('\n'), /decided_by: .*settled/, outcome)
-    const noDecider = decided({ outcome, followed_recommendation: true }); delete noDecider.decided_by
-    assert.match(validateHistoryRow(noDecider).join('\n'), /followed_recommendation: /, outcome)
+    const noDecider = decided({ outcome, stance: 'agreed' }); delete noDecider.decided_by
+    assert.match(validateHistoryRow(noDecider).join('\n'), /stance: /, outcome)
   }
 })
 test('an accept is the user\'s choice by definition: a row accepted by the assistant is invalid, whoever else may fix or dismiss', () => {
@@ -135,11 +121,11 @@ test('decisionProblems checks the stance of an answer itself (an answer has no s
   assert.deepEqual(decisionProblems({ decided_by: 'human', stance: 'overrode', note: 'why' }), [])
 })
 test('decisionProblems is the one rule for an answer and for a row: the decider can be required, and every message names its field', () => {
-  assert.deepEqual(decisionProblems({ decided_by: 'human', followed_recommendation: false, note: 'why' }), [])
+  assert.deepEqual(decisionProblems({ decided_by: 'human', stance: 'overrode', note: 'why' }), [])
   assert.deepEqual(decisionProblems({}), [], 'nothing required by default: a row without a decision is a workflow row')
   assert.match(decisionProblems({}, { requireDecider: true }).join('\n'), /^decided_by: .*required/)
-  assert.match(decisionProblems({ followed_recommendation: true }, { requireDecider: true }).join('\n'), /decided_by: .*required/)
-  for (const m of decisionProblems({ decided_by: 'x', followed_recommendation: 'y' })) assert.match(m, /^(decided_by|followed_recommendation|note): /)
+  assert.match(decisionProblems({ stance: 'agreed' }, { requireDecider: true }).join('\n'), /decided_by: .*required/)
+  for (const m of decisionProblems({ decided_by: 'x', stance: 'y' })) assert.match(m, /^(decided_by|stance|note): /)
 })
 test('v3: note is an optional one-line reason: a string of at most 200 characters; absent is fine and is not required', () => {
   const r = goodRow(); r.note = 'rollback is owned by platform, tracked in ONE-190'
@@ -224,4 +210,10 @@ test('verify: unknown id, status outside the enum, empty evidence and a bad batc
   const e = goodVerify(); e.verdicts[0].evidence = ''; assert.match(validateVerify(e, ['F1', 'F2']).join('\n'), /evidence/)
   const b = goodVerify(); b.batch = 'Bad Name'; assert.match(validateVerify(b, ['F1', 'F2']).join('\n'), /batch/)
   assert.deepEqual([...VERIFY_SCHEMA.required].sort(), ['batch', 'run_dir', 'verdicts'])
+})
+
+test('the old yes/no followed_recommendation is gone: a row that carries it is invalid (an unknown property), and the rules no longer mention it', () => {
+  assert.ok(!('followed_recommendation' in HISTORY_ROW.properties))
+  assert.match(validateHistoryRow(decided({ stance: 'agreed', followed_recommendation: true })).join('\n'), /followed_recommendation: unknown property/)
+  assert.deepEqual(decisionProblems({ decided_by: 'human', followed_recommendation: true }), [], 'decisionProblems judges the decision fields it knows; an answer with the old field is rejected by apply-answers')
 })
