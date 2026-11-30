@@ -149,6 +149,10 @@ test('the override-needs-a-note rule looks at the note as given: a long override
   assert.equal(out(r).history[0].findings[0].note.length, 200)
 })
 
+test('the override-needs-a-note rule reads the note as given: a whitespace-only note is no reason however long, and cutting it to 200 characters cannot make it one', () => {
+  const r = run({ history: history(), answers: [A('R1-1', 'accept', { followed_recommendation: false, note: ' '.repeat(300) })] })
+  assert.equal(r.status, 1, 'a cut note would end in an ellipsis and look like a reason'); assert.match(r.stderr, /note.*required/)
+})
 test('each settled row gets the decider and the recommendation flag of its own answer; a deferred row and an unanswered row get neither', () => {
   const o = out(run({ history: history(), answers: [
     A('R1-1', 'accept', { followed_recommendation: false, note: 'out of scope here' }),
