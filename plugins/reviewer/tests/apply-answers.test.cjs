@@ -105,35 +105,35 @@ test('end to end: apply, then fold, then log: the human answer reaches history.j
   for (const x of written) assert.deepEqual(validateHistoryRow(x), [])
 })
 
-// --- decided_by (required) and followed_recommendation (human only; an override needs a note)
+// --- decided_by (required) and stance (human only; overriding the recommendation needs a note)
 const A = (id, answer, extra = {}) => ({ id, answer, decided_by: 'human', ...extra })
 
 
 
 test('the override-needs-a-note rule looks at the note as given: a long override note is cut and kept, not rejected', () => {
-  const r = run({ history: history(), answers: [A('R1-1', 'accept', { followed_recommendation: false, note: 'x'.repeat(300) })] })
+  const r = run({ history: history(), answers: [A('R1-1', 'accept', { stance: 'overrode', note: 'x'.repeat(300) })] })
   assert.equal(r.status, 0, r.stderr)
   assert.equal(out(r).history[0].findings[0].note.length, 200)
 })
 
 test('each settled row gets the decider and the recommendation flag of its own answer; a deferred row and an unanswered row get neither', () => {
   const o = out(run({ history: history(), answers: [
-    A('R1-1', 'accept', { followed_recommendation: false, note: 'out of scope here' }),
-    { id: 'R1-2', answer: 'defer', decided_by: 'human', followed_recommendation: true },
+    A('R1-1', 'accept', { stance: 'overrode', note: 'out of scope here' }),
+    { id: 'R1-2', answer: 'defer', decided_by: 'human', stance: 'agreed' },
   ] }))
   const [r1a, r1b, r1c] = o.history[0].findings, [r2a] = o.history[1].findings
-  for (const f of [r1a, r2a]) { assert.equal(f.outcome, 'accepted'); assert.equal(f.decided_by, 'human'); assert.equal(f.followed_recommendation, false); assert.equal(f.note, 'out of scope here') }
-  assert.equal(r1b.outcome, 'escalated'); assert.ok(!('decided_by' in r1b) && !('followed_recommendation' in r1b), 'defer settles nothing, so it records no decision on the row')
+  for (const f of [r1a, r2a]) { assert.equal(f.outcome, 'accepted'); assert.equal(f.decided_by, 'human'); assert.equal(f.stance, 'overrode'); assert.equal(f.note, 'out of scope here') }
+  assert.equal(r1b.outcome, 'escalated'); assert.ok(!('decided_by' in r1b) && !('stance' in r1b), 'defer settles nothing, so it records no decision on the row')
   assert.ok(!('decided_by' in r1c), 'an already-fixed row is not touched')
-  const two = out(run({ history: history(), answers: [A('R1-1', 'fix', { followed_recommendation: true }), { id: 'R1-2', answer: 'fix', decided_by: 'assistant' }] }))
-  assert.equal(two.history[0].findings[0].decided_by, 'human'); assert.equal(two.history[0].findings[0].followed_recommendation, true)
-  assert.equal(two.history[0].findings[1].decided_by, 'assistant'); assert.ok(!('followed_recommendation' in two.history[0].findings[1]))
+  const two = out(run({ history: history(), answers: [A('R1-1', 'fix', { stance: 'agreed' }), { id: 'R1-2', answer: 'fix', decided_by: 'assistant' }] }))
+  assert.equal(two.history[0].findings[0].decided_by, 'human'); assert.equal(two.history[0].findings[0].stance, 'agreed')
+  assert.equal(two.history[0].findings[1].decided_by, 'assistant'); assert.ok(!('stance' in two.history[0].findings[1]))
 })
 
 test('end to end with decisions: apply, fold, log; the stored rows carry who decided and whether the recommendation was followed, and validate', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apply-answers-dec-'))
   spawnSync('git', ['init', '-q'], { cwd: dir })
-  const applied = out(run({ history: history(), answers: [A('R1-1', 'accept', { followed_recommendation: false, note: 'out of scope here' }), { id: 'R1-2', answer: 'fix', decided_by: 'assistant' }] }))
+  const applied = out(run({ history: history(), answers: [A('R1-1', 'accept', { stance: 'overrode', note: 'out of scope here' }), { id: 'R1-2', answer: 'fix', decided_by: 'assistant' }] }))
   const last = applied.history[0].findings
   const folded = spawnSync('node', [FOLD], { input: JSON.stringify(last), encoding: 'utf8' })
   assert.equal(folded.status, 0, folded.stderr)
@@ -142,14 +142,14 @@ test('end to end with decisions: apply, fold, log; the stored rows carry who dec
   assert.doesNotMatch(logged.stderr, /rejected/)
   const written = fs.readFileSync(path.join(dir, '.claude', 'reviewer', 'history.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
   const acc = written.find((x) => /rollback owner/i.test(x.title)), fx = written.find((x) => /Stale path/.test(x.title))
-  assert.deepEqual([acc.outcome, acc.decided_by, acc.followed_recommendation, acc.note], ['accepted', 'human', false, 'out of scope here'])
-  assert.deepEqual([fx.outcome, fx.decided_by, 'followed_recommendation' in fx], ['fixed', 'assistant', false])
+  assert.deepEqual([acc.outcome, acc.decided_by, acc.stance, acc.note], ['accepted', 'human', 'overrode', 'out of scope here'])
+  assert.deepEqual([fx.outcome, fx.decided_by, 'stance' in fx], ['fixed', 'assistant', false])
   for (const x of written) assert.deepEqual(validateHistoryRow(x), [])
 })
 
 // --- one malformed answer is rejected on its own; the others still settle
 const GATE_ID = 'gate:validate: invalid frontmatter'
-const GOOD = A('R1-2', 'fix', { followed_recommendation: true })
+const GOOD = A('R1-2', 'fix', { stance: 'agreed' })
 const MALFORMED = [
   ['a bad answer value', { id: 'R1-1', answer: 'maybe', decided_by: 'human' }, /fix, accept, defer/],
   ['a non-string note', { id: 'R1-1', answer: 'accept', decided_by: 'human', note: 42 }, /note/],
@@ -157,11 +157,12 @@ const MALFORMED = [
   ['a missing decided_by (a defer)', { id: 'R1-1', answer: 'defer' }, /decided_by.*required/],
   ['a missing decided_by (a gate-regression id)', { id: GATE_ID, answer: 'defer' }, /decided_by.*required/],
   ['a decided_by that is neither human nor assistant', { id: 'R1-1', answer: 'accept', decided_by: 'owner' }, /decided_by/],
-  ['an assistant that claims it followed a recommendation', { id: 'R1-1', answer: 'fix', decided_by: 'assistant', followed_recommendation: true }, /followed_recommendation.*human/],
+  ['an assistant with a stance (it is acting on its own recommendation)', { id: 'R1-1', answer: 'fix', decided_by: 'assistant', stance: 'agreed' }, /stance.*human/],
   ['an accept decided by the assistant (accepting a real issue is the user\'s call)', { id: 'R1-1', answer: 'accept', decided_by: 'assistant', note: 'low value' }, /accept.*human/],
-  ['a followed_recommendation that is not a boolean', { id: 'R1-1', answer: 'fix', decided_by: 'human', followed_recommendation: 'yes', note: 'x' }, /followed_recommendation/],
-  ['an override with no note', { id: 'R1-1', answer: 'fix', decided_by: 'human', followed_recommendation: false }, /note.*required/],
-  ['an override whose note is whitespace only, however long (cutting it to 200 characters would make it look like a reason)', { id: 'R1-1', answer: 'fix', decided_by: 'human', followed_recommendation: false, note: ' '.repeat(300) }, /note.*required/],
+  ['a stance that is not agreed, deferred or overrode', { id: 'R1-1', answer: 'fix', decided_by: 'human', stance: 'maybe', note: 'x' }, /stance.*agreed, deferred, overrode/],
+  ['the old followed_recommendation field (replaced by stance, and never silently ignored)', { id: 'R1-1', answer: 'fix', decided_by: 'human', followed_recommendation: true }, /followed_recommendation.*replaced by stance/],
+  ['an override with no note', { id: 'R1-1', answer: 'fix', decided_by: 'human', stance: 'overrode' }, /note.*required/],
+  ['an override whose note is whitespace only, however long (cutting it to 200 characters would make it look like a reason)', { id: 'R1-1', answer: 'fix', decided_by: 'human', stance: 'overrode', note: ' '.repeat(300) }, /note.*required/],
 ]
 
 test('a malformed answer is rejected on its own: named with its reason, its rows stay as the workflow left them, every other answer still settles, and the exit is 0 (finish-spec-dual decides what counts as a failure)', () => {
@@ -216,4 +217,11 @@ test('only an accept needs a human: the assistant may still fix or defer on its 
   assert.deepEqual(o.rejected, []); assert.equal(o.history[0].findings[0].decided_by, 'assistant')
   const h = out(run({ history: history(), answers: [A('R1-1', 'accept')] }))
   assert.deepEqual(h.rejected, []); assert.equal(h.history[0].findings[0].outcome, 'accepted')
+})
+
+test('a human who deferred (could not judge) and let the assistant\'s accept stand: the accept is still the human\'s, and the stance says it was not their judgement', () => {
+  const o = out(run({ history: history(), answers: [A('R1-1', 'accept', { stance: 'deferred' })] }))
+  assert.deepEqual(o.rejected, [])
+  const f = o.history[0].findings[0]
+  assert.deepEqual([f.outcome, f.decided_by, f.stance], ['accepted', 'human', 'deferred'])
 })

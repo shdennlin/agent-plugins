@@ -4,7 +4,7 @@
 //
 //   node apply-answers.cjs < { "history": [ {round, findings:[{..., outcome, root}]} ],
 //                             "answers": [ {id: <root>, answer: "fix"|"accept"|"defer", decided_by: "human"|"assistant",
-//                                           followed_recommendation?: true|false, note?: "<one line>"} ] }
+//                                           stance?: "agreed"|"deferred"|"overrode", note?: "<one line>"} ] }
 //   → stdout { "history": [...], "settled": N, "left": N, "unmatched": [ids], "rejected": [{id, index, reason}],
 //             "valid": [the answers that were kept, as given], "warnings": [...] }
 //
@@ -12,8 +12,9 @@
 // row's own outcome (`outcomeFor`), so the answer given at Step 5 never reached the log. Here an answer settles
 // every `escalated` or `open` row that shares its root (a re-reported issue leaves one row per round):
 //   fix → fixed, accept → accepted, defer → the row stays escalated (it is still in the human's hands).
-// The row also records who chose (`decided_by`, required on every answer) and, for a human, whether they took the assistant's
-// recommendation (`followed_recommendation`, false needs a `note` saying why); the rules are decisionProblems in mcp/schema.cjs.
+// The row also records who chose (`decided_by`, required on every answer) and, for a human, how they met the assistant's
+// recommendation (`stance`: agreed, deferred because they could not judge, or overrode, which needs a `note` saying why); the
+// rules are decisionProblems in mcp/schema.cjs.
 // A deferred row settles nothing, so it records no decision. Rows already settled are left alone. An answer that reaches no row is reported in `unmatched` and on stderr, never silently
 // dropped and never fatal. A malformed answer is rejected on its own: it is named in `rejected` (id, position, reason) and on
 // stderr, its rows stay as the workflow left them, and every other answer still settles (one slip must not discard the human's
@@ -34,6 +35,8 @@ function answerProblem(a) {
   if (!a || typeof a !== 'object' || typeof a.id !== 'string' || !a.id) return 'every answer needs an id (the root of the finding)'
   if (typeof a.answer !== 'string' || !Object.hasOwn(MAP, a.answer)) return `answer must be one of: ${Object.keys(MAP).join(', ')} (got ${JSON.stringify(a.answer)})`
   if (a.note !== undefined && typeof a.note !== 'string') return 'note must be a string'
+  // the boolean this replaced: say so instead of ignoring it, or the human's decision would be recorded without its stance
+  if (Object.hasOwn(a, 'followed_recommendation')) return 'followed_recommendation was replaced by stance (agreed | deferred | overrode)'
   const problems = decisionProblems(a, { requireDecider: true, accepting: a.answer === 'accept' })
   return problems.length ? problems.join('; ') : null
 }
@@ -77,7 +80,7 @@ function apply(input) {
       const to = MAP[a.answer]
       if (!to || !SETTLE_FROM.includes(f.outcome)) { left++; return f }
       settled++
-      return { ...f, outcome: to, ...(a.note !== undefined ? { note: a.note } : {}), decided_by: a.decided_by, ...(a.followed_recommendation !== undefined ? { followed_recommendation: a.followed_recommendation } : {}) }
+      return { ...f, outcome: to, ...(a.note !== undefined ? { note: a.note } : {}), decided_by: a.decided_by, ...(a.stance !== undefined ? { stance: a.stance } : {}) }
     }),
   }))
   return { history, settled, left, unmatched, rejected, valid, warnings }

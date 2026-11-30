@@ -27,7 +27,7 @@ const payload = (extra = {}) => ({
     { round: 1, findings: [F('No rollback owner named', 'R1-1', 'escalated'), F('Typo in heading', 'R1-2', 'fixed', { location: 'proposal.md §1' })] },
     { round: 2, findings: [F('Rollback owner undefined in tasks', 'R1-1', 'escalated', { location: 'tasks.md §2' })], degraded: true, enginesDown: ['codex'] },
   ],
-  answers: [{ id: 'R1-1', answer: 'accept', decided_by: 'human', followed_recommendation: false, note: 'owned by platform' }, { id: GATE, answer: 'defer', decided_by: 'human' }],
+  answers: [{ id: 'R1-1', answer: 'accept', decided_by: 'human', stance: 'overrode', note: 'owned by platform' }, { id: GATE, answer: 'defer', decided_by: 'human' }],
   result: { ready: false, enginesClean: true, reason: '2 blockers need human judgement', rounds: 2, fixRounds: 1, needsHuman: 2 },
   ...extra,
 })
@@ -46,7 +46,7 @@ test('one call settles the answers, folds and logs every round, and records the 
   const rows = lines(history)
   assert.ok(rows.every((x) => x.run_id === 'wf_fin-1'), 'every history row carries the run id')
   const owner = rows.filter((x) => /rollback owner/i.test(x.title))
-  assert.equal(owner.length, 2); assert.ok(owner.every((x) => x.outcome === 'accepted' && x.note === 'owned by platform' && x.decided_by === 'human' && x.followed_recommendation === false), 'the decision reaches every row of the answered root')
+  assert.equal(owner.length, 2); assert.ok(owner.every((x) => x.outcome === 'accepted' && x.note === 'owned by platform' && x.decided_by === 'human' && x.stance === 'overrode'), 'the decision reaches every row of the answered root')
   assert.equal(rows.find((x) => /Typo/.test(x.title)).outcome, 'fixed')
   const [rr] = lines(runs)
   assert.equal(rr.run_id, 'wf_fin-1'); assert.equal(rr.tokens, 4242); assert.equal(rr.agents, 13); assert.equal(rr.settled, 2)
@@ -93,7 +93,7 @@ test('a malformed answer is rejected alone: the other answers still settle, the 
 
 test('forgetting decided_by on one answer costs that answer only: its row stays escalated, the other answers are applied', () => {
   const { dir, history } = repo()
-  const answers = [{ id: 'R1-1', answer: 'accept', note: 'owned by platform' }, { id: 'R1-2', answer: 'fix', ...H({ followed_recommendation: true }) }]
+  const answers = [{ id: 'R1-1', answer: 'accept', note: 'owned by platform' }, { id: 'R1-2', answer: 'fix', ...H({ stance: 'agreed' }) }]
   const r = run(['--change', 'x', '--run-id', 'wf_nodec'], payload({ answers }), dir, { RV_PROJECTS_DIR: projects() })
   assert.equal(r.status, 1)
   const o = out(r)
@@ -105,7 +105,7 @@ test('forgetting decided_by on one answer costs that answer only: its row stays 
 
 test('an accept the assistant tries to record is rejected: the issue stays escalated for the user, the exit is 1, the other answers settle', () => {
   const { dir, history } = repo()
-  const answers = [{ id: 'R1-1', answer: 'accept', decided_by: 'assistant', note: 'low value' }, { id: 'R1-2', answer: 'fix', ...H({ followed_recommendation: true }) }]
+  const answers = [{ id: 'R1-1', answer: 'accept', decided_by: 'assistant', note: 'low value' }, { id: 'R1-2', answer: 'fix', ...H({ stance: 'agreed' }) }]
   const r = run(['--change', 'x', '--run-id', 'wf_acc'], payload({ answers }), dir, { RV_PROJECTS_DIR: projects() })
   assert.equal(r.status, 1)
   const o = out(r)

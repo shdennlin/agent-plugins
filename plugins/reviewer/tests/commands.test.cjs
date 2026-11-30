@@ -322,7 +322,7 @@ test('replaying the Step 6 command, alone in a fresh shell, logs the answered fi
   fs.mkdirSync(path.join(projects, '-proj', 'session-1', 'workflows'), { recursive: true })
   fs.writeFileSync(path.join(projects, '-proj', 'session-1', 'workflows', 'wf_replay-1.json'), JSON.stringify({ runId: 'wf_replay-1', totalTokens: 4242, durationMs: 60000, agentCount: 13, defaultModel: 'm' }))
   const F = (title, root, outcome, extra = {}) => ({ title, location: 'design.md §3', severity: 'HIGH', category: 'design', engine: 'claude', engines: ['claude'], outcome, root, ...extra })
-  const answers = [{ id: 'R1-1', answer: 'accept', decided_by: 'human', followed_recommendation: true, note: 'owned by platform' }, { id: 'gate:validate: invalid frontmatter', answer: 'defer', decided_by: 'human' }]
+  const answers = [{ id: 'R1-1', answer: 'accept', decided_by: 'human', stance: 'agreed', note: 'owned by platform' }, { id: 'gate:validate: invalid frontmatter', answer: 'defer', decided_by: 'human' }]
   const payload = JSON.stringify({
     history: [
       { round: 1, findings: [F('No rollback owner named', 'R1-1', 'escalated'), F('Typo in heading', 'R1-2', 'fixed', { location: 'proposal.md §1' })] },
@@ -342,7 +342,7 @@ test('replaying the Step 6 command, alone in a fresh shell, logs the answered fi
   const written = read1('history.jsonl')
   const owner = written.find((x) => /No rollback owner/.test(x.title))
   assert.equal(owner.outcome, 'accepted'); assert.equal(owner.note, 'owned by platform')
-  assert.equal(owner.decided_by, 'human'); assert.equal(owner.followed_recommendation, true)
+  assert.equal(owner.decided_by, 'human'); assert.equal(owner.stance, 'agreed')
   assert.ok(!('decided_by' in written.find((x) => /Typo/.test(x.title))), 'a row the workflow settled on its own records no decision')
   assert.equal(written.find((x) => /Typo/.test(x.title)).outcome, 'fixed')
   assert.ok(written.every((x) => x.run_id === 'wf_replay-1'), 'every history row carries the run id')
