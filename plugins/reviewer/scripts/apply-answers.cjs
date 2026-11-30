@@ -5,7 +5,8 @@
 //   node apply-answers.cjs < { "history": [ {round, findings:[{..., outcome, root}]} ],
 //                             "answers": [ {id: <root>, answer: "fix"|"accept"|"defer", decided_by: "human"|"assistant",
 //                                           followed_recommendation?: true|false, note?: "<one line>"} ] }
-//   → stdout { "history": [...], "settled": N, "left": N, "unmatched": [ids], "warnings": [...] }
+//   → stdout { "history": [...], "settled": N, "left": N, "unmatched": [ids], "rejected": [{id, index, reason}],
+//             "valid": [the answers that were kept, as given], "warnings": [...] }
 //
 // The spec-dual workflow stamps `escalated` on a finding before it can ask anyone, and log-findings keeps a
 // row's own outcome (`outcomeFor`), so the answer given at Step 5 never reached the log. Here an answer settles
@@ -14,7 +15,10 @@
 // The row also records who chose (`decided_by`, required on every answer) and, for a human, whether they took the assistant's
 // recommendation (`followed_recommendation`, false needs a `note` saying why); the rules are decisionProblems in mcp/schema.cjs.
 // A deferred row settles nothing, so it records no decision. Rows already settled are left alone. An answer that reaches no row is reported in `unmatched` and on stderr, never silently
-// dropped and never fatal; a malformed answer is an error.
+// dropped and never fatal. A malformed answer is rejected on its own: it is named in `rejected` (id, position, reason) and on
+// stderr, its rows stay as the workflow left them, and every other answer still settles (one slip must not discard the human's
+// other decisions; nothing can write a decided_by afterwards). Only unreadable input is an error. The exit code is 0 either way:
+// finish-spec-dual decides what counts as a failure.
 
 const fs = require('fs')
 const { decisionProblems } = require('../mcp/schema.cjs')
@@ -25,6 +29,15 @@ const NOTE_MAX = 200
 
 function fail(msg) { process.stderr.write(`apply-answers: ${msg}\n`); process.exit(1) }
 
+// Why one answer cannot be applied, or null. The note is judged as given, before it is cut to NOTE_MAX.
+function answerProblem(a) {
+  if (!a || typeof a !== 'object' || typeof a.id !== 'string' || !a.id) return 'every answer needs an id (the root of the finding)'
+  if (typeof a.answer !== 'string' || !Object.hasOwn(MAP, a.answer)) return `answer must be one of: ${Object.keys(MAP).join(', ')} (got ${JSON.stringify(a.answer)})`
+  if (a.note !== undefined && typeof a.note !== 'string') return 'note must be a string'
+  const problems = decisionProblems(a, { requireDecider: true })
+  return problems.length ? problems.join('; ') : null
+}
+
 function apply(input) {
   if (!input || typeof input !== 'object' || !Array.isArray(input.history) || !Array.isArray(input.answers)) {
     throw new Error('stdin must be {"history": [...], "answers": [...]}')
@@ -32,24 +45,29 @@ function apply(input) {
   const rows = input.history.flatMap((h) => (Array.isArray(h && h.findings) ? h.findings : []))
   const warnings = []
   const unmatched = []
+  const rejected = []
+  const valid = []
   const answers = []
-  // A malformed answer is a bug in the caller and stays an error. An answer that reaches no row is not: a needsHuman entry
-  // is not always a finding (a gate regression is keyed by the gate, not by a root), and an older workflow sends no root at
-  // all. Those are reported, and the answers that do match still settle.
-  for (const a of input.answers) {
-    if (!a || typeof a.id !== 'string' || !a.id) throw new Error('every answer needs an id (the root of the finding)')
-    if (!(a.answer in MAP)) throw new Error(`answer for ${a.id} must be one of: ${Object.keys(MAP).join(', ')} (got ${JSON.stringify(a.answer)})`)
-    if (a.note !== undefined && typeof a.note !== 'string') throw new Error(`note for ${a.id} must be a string`)
-    const problems = decisionProblems(a, { requireDecider: true })
-    if (problems.length) throw new Error(`answer for ${a.id}: ${problems.join('; ')}`)
+  // A malformed answer is rejected alone. An answer that reaches no row is not malformed: a needsHuman entry is not always a
+  // finding (a gate regression is keyed by the gate, not by a root), and an older workflow sends no root at all. Those are
+  // reported, and the answers that do match still settle.
+  input.answers.forEach((a, index) => {
+    const problem = answerProblem(a)
+    if (problem) {
+      const id = a && typeof a.id === 'string' && a.id ? a.id : null
+      rejected.push({ id, index, reason: problem })
+      warnings.push(`answer ${id === null ? `#${index}` : `for ${id}`} rejected and not applied: ${problem}`)
+      return
+    }
+    valid.push(a)
     let note = a.note
     if (typeof note === 'string' && note.length > NOTE_MAX) {
       note = note.slice(0, NOTE_MAX - 1) + '…'
       warnings.push(`note for ${a.id} was longer than ${NOTE_MAX} characters and was cut`)
     }
-    if (!rows.some((f) => f.root === a.id)) { unmatched.push(a.id); warnings.push(`answer for ${a.id} reaches no history finding (no row has that root)`); continue }
+    if (!rows.some((f) => f.root === a.id)) { unmatched.push(a.id); warnings.push(`answer for ${a.id} reaches no history finding (no row has that root)`); return }
     answers.push({ ...a, note })
-  }
+  })
   let settled = 0, left = 0
   const history = input.history.map((h) => ({
     ...h,
@@ -62,7 +80,7 @@ function apply(input) {
       return { ...f, outcome: to, ...(a.note !== undefined ? { note: a.note } : {}), decided_by: a.decided_by, ...(a.followed_recommendation !== undefined ? { followed_recommendation: a.followed_recommendation } : {}) }
     }),
   }))
-  return { history, settled, left, unmatched, warnings }
+  return { history, settled, left, unmatched, rejected, valid, warnings }
 }
 
 if (require.main === module) {

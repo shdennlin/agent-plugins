@@ -11,9 +11,10 @@
 //
 // result: { ready, enginesClean, reason?, rounds, fixRounds, needsHuman (a count) }, the Workflow result without its history.
 // --run-id: the Workflow's runId (wf_...); blank or missing makes sd-<utc>-<6 hex>, the same for every row of the run.
-// stdout: { run_id, settled, unmatched, rounds: [{round, ok, logged?, error?}], recorded, recordError?, warnings }
+// stdout: { run_id, settled, unmatched, rejected: [{id, index, reason}], rounds: [{round, ok, logged?, error?}], recorded, recordError?, warnings }
 // Best-effort, never silent: a step that fails is reported and the next one still runs. The exit code is 1 when anything failed
-// or when an answer could not be applied, 0 otherwise (an answer for a gate regression that matches no row is only a warning).
+// or when an answer was rejected, 0 otherwise (an answer for a gate regression that matches no row is only a warning). A malformed
+// answer is rejected on its own (apply-answers): the other answers still settle, and the run record counts only the answers kept.
 
 const fs = require('fs')
 const os = require('os')
@@ -40,10 +41,12 @@ function finish(o, input) {
   if (!input || typeof input !== 'object' || !Array.isArray(input.history)) throw new Error('stdin must be {"history": [...], "answers": [...], "result": {...}}')
   const answers = Array.isArray(input.answers) ? input.answers : []
   const runId = o.runId || `sd-${stamp()}-${crypto.randomBytes(3).toString('hex')}`
-  const out = { run_id: runId, settled: 0, unmatched: [], rounds: [], recorded: false, warnings: [] }
+  const out = { run_id: runId, settled: 0, unmatched: [], rejected: [], rounds: [], recorded: false, warnings: [] }
   let failed = false
+  if (input.answers !== undefined && !Array.isArray(input.answers)) { out.warnings.push('answers is not a list: none applied'); failed = true }
 
-  // 1. settle. A malformed answer must not stop the logging: say so, and log with the workflow's own outcomes.
+  // 1. settle. A malformed answer is rejected on its own (the others still settle); only unreadable input is fatal here, and even
+  // then the logging goes on with the workflow's own outcomes.
   let a = step('apply-answers.cjs', [], JSON.stringify({ history: input.history, answers }))
   if (a.status !== 0) {
     out.warnings.push(`answers were not applied: ${firstLine(a.stderr)}`)
@@ -54,7 +57,8 @@ function finish(o, input) {
     for (const w of String(a.stderr).trim().split('\n').filter(Boolean)) out.warnings.push(w.replace(/^apply-answers: /, ''))
   }
   const applied = JSON.parse(a.stdout)
-  out.settled = applied.settled; out.unmatched = applied.unmatched || []
+  out.settled = applied.settled; out.unmatched = applied.unmatched || []; out.rejected = applied.rejected || []
+  if (out.rejected.length) failed = true
 
   // 2 and 3. fold, then log, one round at a time; a round that fails does not stop the others
   applied.history.forEach((row, i) => {
@@ -74,7 +78,7 @@ function finish(o, input) {
   try {
     const file = path.join(dir, 'applied.json')
     fs.writeFileSync(file, JSON.stringify(applied))
-    const r = step('record-run.cjs', ['--change', o.change, '--run-id', runId, '--applied', file], JSON.stringify({ ...(input.result || {}), answers }))
+    const r = step('record-run.cjs', ['--change', o.change, '--run-id', runId, '--applied', file], JSON.stringify({ ...(input.result || {}), answers: Array.isArray(applied.valid) ? applied.valid : answers }))
     const errLines = String(r.stderr).split('\n').map((x) => x.trim()).filter(Boolean)
     const note = errLines.find((x) => /no runtime record/.test(x))
     if (note) out.warnings.push(note.replace(/^record-run: /, ''))

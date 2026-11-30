@@ -597,7 +597,7 @@
           <tr><td><code>locations[]</code></td><td><code>{path, line?, endLine?, symbol?, section?, raw?}</code></td><td>parseLocation：<code>a.py:12</code>、<code>a.py:12-20</code>、<code>a.py:fn</code>、<code>design.md §3</code></td></tr>
           <tr><td><code>outcome</code></td><td>open · fixed · escalated · dismissed · accepted · residual · unknown</td><td>fixer 的 FIXER-RESULT → outcomes.json；查證員 refuted → dismissed；遷移列 = unknown；spec-dual 的 Step 5 答案由 <code>apply-answers.cjs</code> 在記錄前結算;舊列與其他指令的列,人裁完用 <code>settle-findings.cjs</code> 改 escalated</td></tr>
           <tr><td><code>note</code></td><td>一行,最多 200 字(選填)</td><td>做這個決定的理由;作者就是 <code>decided_by</code> 那一方。人推翻推薦時必填</td></tr>
-          <tr><td><code>decided_by</code></td><td>human · assistant(選填)</td><td>誰選了結果。只在被 Step 5 答案結清的列(fixed、accepted、dismissed);workflow 自己處理的列沒有這個欄位。答案缺少它就是格式錯誤</td></tr>
+          <tr><td><code>decided_by</code></td><td>human · assistant(選填)</td><td>誰選了結果。只在被 Step 5 答案結清的列(fixed、accepted、dismissed);workflow 自己處理的列沒有這個欄位。答案缺少它就是格式錯誤:只有那個答案被拒絕(它的列維持 escalated),其他答案照常套用</td></tr>
           <tr><td><code>followed_recommendation</code></td><td>true · false(選填)</td><td>只在 <code>decided_by = human</code> 時有:人有沒有選助理標了 (Recommended) 的選項;<code>false</code> 要有 note;助理自己決定的列不帶</td></tr>
         </table>
       </div>

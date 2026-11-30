@@ -166,7 +166,7 @@ also carries. The answer is `fix`, `accept` or `defer`:
 
 A `needsHuman` entry whose id is not a finding root (a gate regression has an id like `gate:validate: …`) can be answered the same way. It has no history row to settle, so Step 6 only reports it as unmatched; the answer still counts in the run record.
 
-`decided_by` is required on every answer and is never filled in for you: a missing one makes Step 6 apply none of the answers.
+`decided_by` is required on every answer and is never filled in for you: an answer without it is rejected on its own (its row stays `escalated`; the other answers are still applied).
 - `human`: the user chose it, by picking an option or in their own words.
 - `assistant`: you resolved the item yourself without asking (for example you applied a fix on your own judgement). Say so; never record your own decision as the user's. `accept` is the user's call by definition (a real issue the user chose to live with), so record an `accept` as `human`, and ask the user instead of accepting for them. The script does not check this.
 
@@ -207,7 +207,7 @@ Do all of it in ONE Bash call. The Bash tool keeps no shell variable from one ca
 
 1. `apply-answers.cjs` settles every `escalated` or `open` row of an answered root, in every round (a re-reported issue leaves one row per round): `fix` becomes `fixed`,
    `accept` becomes `accepted`, `defer` stays `escalated`, and the answer's `note`, `decided_by` and `followed_recommendation` go onto the settled rows (a deferred row records none). Rows already settled are left alone. An answer that matches no row
-   (a gate regression) is reported as unmatched and does not stop the others. If an answer is malformed (a missing `decided_by`, an override without a note, `followed_recommendation` on an `assistant` answer), none are applied and the rows are logged with the Workflow's outcomes.
+   (a gate regression) is reported as unmatched and does not stop the others. If an answer is malformed (a missing `decided_by`, an override without a note, `followed_recommendation` on an `assistant` answer), that answer is rejected on its own: its row stays `escalated` with the Workflow's outcome, and every other answer is still applied.
 2. `fold-findings.cjs` folds each round's union (one entry per defect: two engines naming one issue at one location, or sharing a `pattern`, become one row with both engines).
 3. `log-findings.cjs` logs each round with its `round` and the run id. A round that fails does not stop the others.
 4. `record-run.cjs` appends one row to `runs.jsonl`, next to `history.jsonl`: the rounds, whether it was ready, why it stopped, how many answers of each kind, which engines
@@ -222,8 +222,8 @@ SPEC_DUAL_JSON
 The run id is the `runId` in the Workflow tool's result (it starts with `wf_`). It ties the history rows, the `runs.jsonl` row and the runtime's own record of the run
 together, and it differs on every re-run of the same change. If the result shows no `runId`, pass `--run-id ""` and the script makes one.
 
-It prints one JSON line, `{ run_id, settled, unmatched, rounds, recorded, warnings }`. Report in one line how many rows the user's answers settled and the
-`run_id`; name any `unmatched` ids, any failed round, and any `warnings` (for example that the answers were not applied, with the reason it gives such as a missing `decided_by`, or that the runtime record was not found). If the answers were not applied, tell the user; do not re-run Step 6 to repair it, because that would log every row twice.
+It prints one JSON line, `{ run_id, settled, unmatched, rejected, rounds, recorded, warnings }`. Report in one line how many rows the user's answers settled and the
+`run_id`; name any `unmatched` ids, any failed round, every entry of `rejected` (its `id` and `reason`, such as a missing `decided_by`), and any other `warnings` (for example that the runtime record was not found). For a rejected answer, tell the user which one and why: its row stays `escalated`, and the answer was not recorded; do not re-run Step 6 to repair it, because that would log every row twice.
 The script auto-detects the target file (`openspec/reviews/history.jsonl` in Spectra repos,
 `.claude/reviewer/history.jsonl` otherwise). Logging is best-effort: it never fails or repeats the review, but it is never silent either: the exit code is 1 when a step failed,
 so say so instead of passing over it.

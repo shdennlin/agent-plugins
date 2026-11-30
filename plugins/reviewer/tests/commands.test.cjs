@@ -284,6 +284,10 @@ test('spec-dual Step 5 has the assistant mark its recommendation, record decided
   assert.match(s5, /The script does not check this/, 'and the text does not claim a rule the script does not enforce')
   assert.ok(!/assistant-applied|owner:/.test(sd), 'the owner:/assistant-applied: note prefixes are replaced by decided_by')
   assert.match(s6, /decided_by/, 'Step 6 names the field in what it tells the user about answers that were not applied')
+  assert.ok(!/apply none of the answers|none are applied|none of the answers/.test(sd), 'a malformed answer no longer discards the others, and the text must not say it does')
+  assert.match(s5, /rejected on its own/, 'Step 5 says a malformed answer costs that answer only')
+  assert.match(s6, /`rejected`/, 'Step 6 reads the rejected list from the output')
+  assert.match(s6, /its row stays `escalated`/, 'and says what happens to the row of a rejected answer')
   assert.match(s6, /twice|not re-run|do not re-run/i, 'and says not to re-run Step 6 to repair it')
 })
 test('the answer examples in spec-dual Step 5 obey the rules the script enforces', () => {

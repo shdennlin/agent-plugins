@@ -87,16 +87,6 @@ test('a note over 200 characters is cut to 200 (ending in an ellipsis) and repor
   assert.equal(ok.length, 200); assert.ok(!ok.endsWith('…'), 'a note of exactly 200 characters is kept as is')
 })
 
-test('a malformed answer is still an error and writes nothing to stdout: a bad answer value, a non-string note, a missing id, unreadable input', () => {
-  const bad = run({ history: history(), answers: [{ id: 'R1-1', answer: 'maybe', decided_by: 'human' }] })
-  assert.equal(bad.status, 1); assert.equal(bad.stdout, ''); assert.match(bad.stderr, /fix, accept, defer/)
-  const note = run({ history: history(), answers: [{ id: 'R1-1', answer: 'accept', decided_by: 'human', note: 42 }] })
-  assert.equal(note.status, 1); assert.match(note.stderr, /note/)
-  const noId = run({ history: history(), answers: [{ answer: 'accept', decided_by: 'human' }] })
-  assert.equal(noId.status, 1); assert.match(noId.stderr, /id/)
-  const junk = run('not json')
-  assert.equal(junk.status, 1); assert.equal(junk.stdout, '')
-})
 
 test('end to end: apply, then fold, then log: the human answer reaches history.jsonl as accepted and the row still validates', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apply-answers-'))
@@ -118,30 +108,7 @@ test('end to end: apply, then fold, then log: the human answer reaches history.j
 // --- decided_by (required) and followed_recommendation (human only; an override needs a note)
 const A = (id, answer, extra = {}) => ({ id, answer, decided_by: 'human', ...extra })
 
-test('decided_by is required on every answer, defer and a gate-regression id included: a missing one is an error naming the answer, nothing on stdout', () => {
-  for (const answers of [
-    [{ id: 'R1-1', answer: 'accept' }],
-    [A('R1-1', 'fix'), { id: 'R1-2', answer: 'defer' }],
-    [A('R1-1', 'fix'), { id: 'gate:validate: invalid frontmatter', answer: 'defer' }],
-  ]) {
-    const r = run({ history: history(), answers })
-    assert.equal(r.status, 1, JSON.stringify(answers)); assert.equal(r.stdout, '')
-    assert.match(r.stderr, /decided_by/); assert.match(r.stderr, /R1-2|R1-1|gate:validate/, 'the answer is named')
-  }
-})
 
-test('the decision rules reject a bad decider, an assistant that "followed", a non-boolean, and an override with no (or a blank) note', () => {
-  const bad = [
-    [A('R1-1', 'accept', { decided_by: 'owner' }), /decided_by/],
-    [A('R1-1', 'accept', { decided_by: 'assistant', followed_recommendation: true }), /followed_recommendation.*human/],
-    [A('R1-1', 'accept', { followed_recommendation: 'yes' }), /followed_recommendation/],
-    [A('R1-1', 'accept', { followed_recommendation: false }), /note.*required/],
-    [A('R1-1', 'accept', { followed_recommendation: false, note: '   ' }), /note.*required/],
-  ]
-  for (const [a, re] of bad) { const r = run({ history: history(), answers: [a] }); assert.equal(r.status, 1, JSON.stringify(a)); assert.match(r.stderr, re); assert.equal(r.stdout, '') }
-  const ok = run({ history: history(), answers: [A('R1-1', 'accept', { followed_recommendation: false, note: 'a total bound is cheaper' }), { id: 'R1-2', answer: 'fix', decided_by: 'assistant' }, A('R1-3', 'defer', { followed_recommendation: true })] })
-  assert.equal(ok.status, 0, ok.stderr)
-})
 
 test('the override-needs-a-note rule looks at the note as given: a long override note is cut and kept, not rejected', () => {
   const r = run({ history: history(), answers: [A('R1-1', 'accept', { followed_recommendation: false, note: 'x'.repeat(300) })] })
@@ -149,10 +116,6 @@ test('the override-needs-a-note rule looks at the note as given: a long override
   assert.equal(out(r).history[0].findings[0].note.length, 200)
 })
 
-test('the override-needs-a-note rule reads the note as given: a whitespace-only note is no reason however long, and cutting it to 200 characters cannot make it one', () => {
-  const r = run({ history: history(), answers: [A('R1-1', 'accept', { followed_recommendation: false, note: ' '.repeat(300) })] })
-  assert.equal(r.status, 1, 'a cut note would end in an ellipsis and look like a reason'); assert.match(r.stderr, /note.*required/)
-})
 test('each settled row gets the decider and the recommendation flag of its own answer; a deferred row and an unanswered row get neither', () => {
   const o = out(run({ history: history(), answers: [
     A('R1-1', 'accept', { followed_recommendation: false, note: 'out of scope here' }),
@@ -182,4 +145,67 @@ test('end to end with decisions: apply, fold, log; the stored rows carry who dec
   assert.deepEqual([acc.outcome, acc.decided_by, acc.followed_recommendation, acc.note], ['accepted', 'human', false, 'out of scope here'])
   assert.deepEqual([fx.outcome, fx.decided_by, 'followed_recommendation' in fx], ['fixed', 'assistant', false])
   for (const x of written) assert.deepEqual(validateHistoryRow(x), [])
+})
+
+// --- one malformed answer is rejected on its own; the others still settle
+const GATE_ID = 'gate:validate: invalid frontmatter'
+const GOOD = A('R1-2', 'fix', { followed_recommendation: true })
+const MALFORMED = [
+  ['a bad answer value', { id: 'R1-1', answer: 'maybe', decided_by: 'human' }, /fix, accept, defer/],
+  ['a non-string note', { id: 'R1-1', answer: 'accept', decided_by: 'human', note: 42 }, /note/],
+  ['a missing decided_by (a fix)', { id: 'R1-1', answer: 'fix' }, /decided_by.*required/],
+  ['a missing decided_by (a defer)', { id: 'R1-1', answer: 'defer' }, /decided_by.*required/],
+  ['a missing decided_by (a gate-regression id)', { id: GATE_ID, answer: 'defer' }, /decided_by.*required/],
+  ['a decided_by that is neither human nor assistant', { id: 'R1-1', answer: 'accept', decided_by: 'owner' }, /decided_by/],
+  ['an assistant that claims it followed a recommendation', { id: 'R1-1', answer: 'fix', decided_by: 'assistant', followed_recommendation: true }, /followed_recommendation.*human/],
+  ['a followed_recommendation that is not a boolean', { id: 'R1-1', answer: 'fix', decided_by: 'human', followed_recommendation: 'yes', note: 'x' }, /followed_recommendation/],
+  ['an override with no note', { id: 'R1-1', answer: 'fix', decided_by: 'human', followed_recommendation: false }, /note.*required/],
+  ['an override whose note is whitespace only, however long (cutting it to 200 characters would make it look like a reason)', { id: 'R1-1', answer: 'fix', decided_by: 'human', followed_recommendation: false, note: ' '.repeat(300) }, /note.*required/],
+]
+
+test('a malformed answer is rejected on its own: named with its reason, its rows stay as the workflow left them, every other answer still settles, and the exit is 0 (finish-spec-dual decides what counts as a failure)', () => {
+  for (const [what, bad, re] of MALFORMED) {
+    const r = run({ history: history(), answers: [bad, GOOD] })
+    assert.equal(r.status, 0, `${what}: ${r.stderr}`)
+    const o = out(r)
+    assert.equal(o.rejected.length, 1, what)
+    assert.match(o.rejected[0].reason, re, what)
+    assert.equal(o.rejected[0].id, bad.id, what)
+    assert.equal(o.settled, 1, `${what}: the good answer settled`)
+    assert.equal(o.history[0].findings[1].outcome, 'fixed', `${what}: R1-2 was fixed`)
+    assert.equal(o.history[0].findings[0].outcome, 'escalated', `${what}: the rejected answer's row is untouched`)
+    assert.ok(!('decided_by' in o.history[0].findings[0]) && !('note' in o.history[0].findings[0]), `${what}: no half-applied decision`)
+    assert.match(r.stderr, /rejected/, `${what}: named on stderr`)
+  }
+})
+
+test('an answer with no id cannot be named: it is rejected by its position, and the others still settle', () => {
+  const r = run({ history: history(), answers: [{ answer: 'accept', decided_by: 'human' }, GOOD] })
+  assert.equal(r.status, 0, r.stderr)
+  const o = out(r)
+  assert.equal(o.settled, 1); assert.equal(o.rejected.length, 1); assert.equal(o.rejected[0].id, null); assert.equal(o.rejected[0].index, 0); assert.match(o.rejected[0].reason, /id/)
+  const notObject = out(run({ history: history(), answers: ['accept', null, GOOD] }))
+  assert.equal(notObject.settled, 1); assert.deepEqual(notObject.rejected.map((x) => x.index), [0, 1])
+})
+
+test('`valid` lists exactly the answers that were kept (as given), a defer and an unmatched id included, so the run record counts what was applied', () => {
+  const kept = [GOOD, A('R1-1', 'defer'), A(GATE_ID, 'defer')]
+  const o = out(run({ history: history(), answers: [{ id: 'R1-9', answer: 'fix' }, ...kept, { id: 'R1-3', answer: 'maybe', decided_by: 'human' }] }))
+  assert.deepEqual(o.valid, kept)
+  assert.deepEqual(o.rejected.map((x) => x.id), ['R1-9', 'R1-3'])
+  assert.deepEqual(o.unmatched, [GATE_ID])
+})
+
+test('an answer named after an Object property (toString, constructor, __proto__) is not an answer', () => {
+  for (const word of ['toString', 'constructor', '__proto__', 'hasOwnProperty']) {
+    const o = out(run({ history: history(), answers: [{ id: 'R1-1', answer: word, decided_by: 'human' }, GOOD] }))
+    assert.equal(o.rejected.length, 1, word); assert.match(o.rejected[0].reason, /fix, accept, defer/, word)
+    assert.equal(o.history[0].findings[0].outcome, 'escalated', word)
+  }
+})
+test('nothing wrong with the answers but unreadable input is still fatal: exit 1, nothing on stdout', () => {
+  for (const input of ['not json', { history: history() }, { history: history(), answers: 'accept' }, { answers: [] }]) {
+    const r = run(input)
+    assert.equal(r.status, 1, JSON.stringify(input).slice(0, 60)); assert.equal(r.stdout, '')
+  }
 })
