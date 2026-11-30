@@ -65,9 +65,18 @@ function foldFindings(findings) {
     const entry = { ...worst, engines, engine: engines.includes('claude') ? 'claude' : engines[0] }
     const outcome = outcomeOf(g, worst)
     if (outcome) entry.outcome = outcome
-    // decided_by, followed_recommendation and note explain the outcome of the member they came from. An escalated member can
-    // override that outcome; the row is then waiting on the human again and must not keep a decision that settled something else.
-    if (entry.outcome !== worst.outcome) { delete entry.decided_by; delete entry.followed_recommendation; delete entry.note }
+    // decided_by, followed_recommendation and note explain the outcome of the member they came from, not the worst member's
+    // severity. So only the members that share the row's outcome speak for it: one distinct decision among them is the row's (whatever
+    // their order); two that disagree (an assistant and a human, or a human who followed and one who overrode) leave the row with
+    // no decision at all, since either one alone would mislabel it; an escalated member overriding the outcome leaves none either.
+    delete entry.decided_by; delete entry.followed_recommendation; delete entry.note
+    const decided = g.filter((f) => f.outcome === entry.outcome && f.decided_by !== undefined)
+    if (decided.length && new Set(decided.map((f) => `${f.decided_by}|${f.followed_recommendation}`)).size === 1) {
+      const d = decided.includes(worst) ? worst : decided[0]
+      entry.decided_by = d.decided_by
+      if (d.followed_recommendation !== undefined) entry.followed_recommendation = d.followed_recommendation
+      if (d.note !== undefined) entry.note = d.note
+    }
     if (!entry.pattern) { const withP = g.find((f) => typeof f.pattern === 'string' && f.pattern); if (withP) entry.pattern = withP.pattern }
     if (locations.length > 1) entry.locations = locations
     if (g.length > 1) entry.folded = g.length - 1
