@@ -102,7 +102,7 @@ When from_history is true, do NOT use the static template. Instead:
    proceed. If the user selects none, skip to step 6 (retirement may still apply); if there
    is also nothing to retire, report "no rules confirmed" and STOP.
 6. **Retire**: the flywheel must prune as well as add — rules are a per-spec compliance tax.
-   Read the current rules target (`rules_target` from the same `--paths` call) and flag
+   Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-rules.cjs" --paths` (Bash), read the file at its `rules_target`, and flag
    retirement candidates: existing rules whose
    finding class was not seen in the report (guarding against a problem this project
    has never had). The report lists only part of the history (`rows.incident` and `dropped` are not

@@ -579,6 +579,8 @@ test('init --from-history reads the history through history-report.cjs, never th
   assert.match(s2b, /`dropped`/, 'and so is what the cap left out')
   assert.match(s2b, /\b2 or more distinct `change` values|`changes` of 2 or more/, 'the 2-change filter stays')
   const s6 = s2b.slice(s2b.indexOf('6. **Retire**'))
+  assert.ok(!/from the same `--paths` call/.test(s6), 'step 6 does not point at a call step 1 no longer makes')
+  assert.match(s6, /read-rules\.cjs" --paths/, 'step 6 gets rules_target by running --paths itself')
   assert.match(s6, /not seen in the report/i, 'retirement reasons only claim what the report shows')
   assert.match(s6, /`rows\.incident`|`dropped`/, 'and say the report covers only part of the history')
 })
