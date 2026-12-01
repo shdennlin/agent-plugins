@@ -25,7 +25,7 @@ const { execFileSync } = require('child_process')
 const { resolvePaths } = require('./read-rules.cjs')
 const { normalizeChange } = require('../mcp/schema.cjs')
 
-const ANSWERS = ['fix', 'accept', 'defer']
+const ANSWERS = ['fix', 'accept', 'defer', 'dismiss']
 
 function fail(msg) { process.stderr.write(`record-run: ${msg}\n`); process.exit(1) }
 
@@ -92,7 +92,7 @@ function buildRow(o, input, applied, record, ts, meta = {}) {
   if (!isCount(fixRounds)) throw new Error('fixRounds must be a whole number')
   const needsHuman = Array.isArray(input.needsHuman) ? input.needsHuman.length : (input.needsHuman === undefined ? 0 : input.needsHuman)
   if (!isCount(needsHuman)) throw new Error('needsHuman must be a count or a list')
-  const answers = { fix: 0, accept: 0, defer: 0 }
+  const answers = { fix: 0, accept: 0, defer: 0, dismiss: 0 }
   for (const a of Array.isArray(input.answers) ? input.answers : []) {
     if (!a || !ANSWERS.includes(a.answer)) throw new Error(`every answer must be one of: ${ANSWERS.join(', ')} (got ${JSON.stringify(a && a.answer)})`)
     answers[a.answer]++

@@ -24,7 +24,7 @@
 const fs = require('fs')
 const { decisionProblems } = require('../mcp/schema.cjs')
 
-const MAP = { fix: 'fixed', accept: 'accepted', defer: null }
+const MAP = { fix: 'fixed', accept: 'accepted', defer: null, dismiss: 'dismissed' }
 const SETTLE_FROM = ['escalated', 'open']
 const NOTE_MAX = 200
 
@@ -37,7 +37,7 @@ function answerProblem(a) {
   if (a.note !== undefined && typeof a.note !== 'string') return 'note must be a string'
   // the boolean this replaced: say so instead of ignoring it, or the human's decision would be recorded without its stance
   if (Object.hasOwn(a, 'followed_recommendation')) return 'followed_recommendation was replaced by stance (agreed | deferred | overrode)'
-  const problems = decisionProblems(a, { requireDecider: true, accepting: a.answer === 'accept' })
+  const problems = decisionProblems(a, { requireDecider: true, accepting: a.answer === 'accept', dismissing: a.answer === 'dismiss' })
   return problems.length ? problems.join('; ') : null
 }
 

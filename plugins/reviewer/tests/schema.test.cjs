@@ -79,10 +79,10 @@ test('the decision fields sit only on a row a decision settled (fixed, accepted,
     assert.match(validateHistoryRow(noDecider).join('\n'), /stance: /, outcome)
   }
 })
-test('an accept is the user\'s choice by definition: a row accepted by the assistant is invalid, whoever else may fix or dismiss', () => {
+test('an accept is the user\'s choice by definition: a row accepted by the assistant is invalid, while the assistant may still fix on its own (a dismissal is the user\'s call too, see below)', () => {
   assert.deepEqual(validateHistoryRow(decided({ outcome: 'accepted', decided_by: 'human' })), [])
   assert.match(validateHistoryRow(decided({ outcome: 'accepted', decided_by: 'assistant' })).join('\n'), /decided_by: .*accept.*human/)
-  for (const outcome of ['fixed', 'dismissed']) assert.deepEqual(validateHistoryRow(decided({ outcome, decided_by: 'assistant' })), [], outcome)
+  assert.deepEqual(validateHistoryRow(decided({ outcome: 'fixed', decided_by: 'assistant' })), [])
   assert.deepEqual(decisionProblems({ decided_by: 'human' }, { accepting: true }), [])
   assert.match(decisionProblems({ decided_by: 'assistant' }, { accepting: true }).join('\n'), /^decided_by: .*accept.*human/)
   assert.deepEqual(decisionProblems({ decided_by: 'assistant' }), [], 'only an accept needs a human')
@@ -216,4 +216,14 @@ test('the old yes/no followed_recommendation is gone: a row that carries it is i
   assert.ok(!('followed_recommendation' in HISTORY_ROW.properties))
   assert.match(validateHistoryRow(decided({ stance: 'agreed', followed_recommendation: true })).join('\n'), /followed_recommendation: unknown property/)
   assert.deepEqual(decisionProblems({ decided_by: 'human', followed_recommendation: true }), [], 'decisionProblems judges the decision fields it knows; an answer with the old field is rejected by apply-answers')
+})
+
+test('a dismissal that carries a decider is the user\'s call: an assistant cannot dismiss a finding, a human can, and a row with no decider (a verifier refuted it) is left alone', () => {
+  assert.deepEqual(decisionProblems({ decided_by: 'human' }, { dismissing: true }), [])
+  assert.match(decisionProblems({ decided_by: 'assistant' }, { dismissing: true }).join('\n'), /^decided_by: .*dismiss.*user.*human/)
+  assert.deepEqual(decisionProblems({}, { dismissing: true }), [], 'no decider, nothing to check: the verifier\'s refutations stay valid')
+  const row = (extra) => ({ v: 3, ts: 't', change: 'c', source: 'spec-dual', round: 1, run_id: 'r', engine: 'claude', engines: ['claude'], severity: 'HIGH', category: 'design', title: 't', location: 'a.md', locations: [{ path: 'a.md' }], pattern: 'p', outcome: 'dismissed', ...extra })
+  assert.deepEqual(validateHistoryRow(row({ decided_by: 'human', stance: 'overrode', note: 'chose: x' })), [])
+  assert.deepEqual(validateHistoryRow(row({})), [], 'a verifier-refuted row has no decided_by')
+  assert.match(validateHistoryRow(row({ decided_by: 'assistant' })).join('\n'), /decided_by: .*dismiss.*human/)
 })

@@ -258,7 +258,7 @@ test('spec-dual Step 5 records each human answer as fix|accept|defer keyed by th
   const sd = read('commands/spec-dual.md')
   const s5 = sd.slice(sd.indexOf('### Step 5'), sd.indexOf('### Step 6'))
   const s6 = sd.slice(sd.indexOf('### Step 6'))
-  assert.match(s5, /answers/); assert.match(s5, /`fix`, `accept` or `defer`/); assert.match(s5, /Retain `history`, `answers` and `questions` for Step 6/)
+  assert.match(s5, /answers/); assert.match(s5, /`fix`, `accept`, `defer` or `dismiss`/); assert.match(s5, /Retain `history`, `answers` and `questions` for Step 6/)
   assert.match(s5, /gate:/, 'a gate-regression entry can be answered too; it matches no row and is only reported')
   const blocks = [...s6.matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1])
   assert.equal(blocks.length, 1, 'one Bash call: the Bash tool keeps no shell variable between calls')
@@ -325,6 +325,20 @@ test('the answer examples in spec-dual Step 5 obey the rules the script enforces
   assert.ok(answers.length >= 4 && answers.some((a) => a.decided_by === 'assistant') && ['agreed', 'deferred', 'overrode'].every((s) => answers.some((a) => a.stance === s)), 'the example covers every stance and an assistant decision')
   for (const a of answers) assert.deepEqual(decisionProblems(a, { requireDecider: true }), [], JSON.stringify(a))
 })
+test('spec-dual Step 5 offers "this is not a real issue" on every question about a finding, pins its label, makes it the user\'s call, and counts the options again', () => {
+  const sd = read('commands/spec-dual.md')
+  const s5 = sd.slice(sd.indexOf('### Step 5'), sd.indexOf('### Step 6'))
+  assert.match(s5, /on every question about a finding[^.]*add one fixed option: `This isn't a real issue`/i, 'the instruction and the English label')
+  assert.match(s5, /exactly `這不是真的問題`/, 'and the label in the user\'s language, spelled exactly')
+  assert.match(s5, /offered every time, not only when you doubt the finding/, 'always present, or the rate is biased towards what the assistant already doubted')
+  assert.match(s5, /does not apply to a gate regression/, 'a gate regression is not a finding')
+  assert.match(s5, /may mark it `\(Recommended\)`/, 'it can be the recommendation')
+  assert.match(s5, /applies to every id the question covers/, 'a grouped question dismisses them all')
+  assert.match(s5, /keep at most one other alternative/, 'the option cap is counted again: the recommendation, this option and the "can\'t judge" option leave one alternative')
+  assert.ok(!/keep at most two others/.test(s5), 'the old count is gone')
+  assert.match(s5, /A `dismiss` is the same: the script rejects one recorded as `assistant`/, 'a dismissal is human-only like an accept')
+  assert.match(sd.slice(sd.indexOf('### Step 6')), /`dismiss` becomes `dismissed`/, 'Step 6 says what a dismiss does')
+})
 test('spec-dual Step 5 tells the assistant to record every question as asked, with its id, the label picked and the finding ids it covered', () => {
   const sd = read('commands/spec-dual.md')
   const s5 = sd.slice(sd.indexOf('### Step 5'), sd.indexOf('### Step 6'))
@@ -350,6 +364,18 @@ test('the questions example in spec-dual Step 5 is accepted by apply-answers, co
   assert.equal(r.questions.length, questions.length)
   assert.ok(!r.warnings.some((w) => /no question records it|which no answer settled/.test(w)), JSON.stringify(r.warnings))
   const FIXED = /^(我判斷不了|I can't judge this)/
+  const DISMISS = /^(這不是真的問題|This isn't a real issue)/
+  for (const q of questions) {
+    const aboutFinding = q.ids.some((id) => !id.startsWith('gate:'))
+    assert.ok(q.options.length <= 4, `${q.id} has more than four options`)
+    if (aboutFinding) {
+      const at = q.options.findIndex((o) => DISMISS.test(o.label))
+      assert.ok(at !== -1, `${q.id} is about a finding and must offer the dismiss option`)
+      const fixedAt = q.options.findIndex((o) => /^(我判斷不了|I can't judge this)/.test(o.label))
+      if (fixedAt !== -1) assert.equal(fixedAt, q.options.length - 1, `${q.id}: "can't judge" is last`), assert.ok(at === fixedAt - 1 || at === 0, `${q.id}: dismiss sits just before "can't judge", or first when recommended`)
+    } else assert.ok(!q.options.some((o) => DISMISS.test(o.label)), `${q.id} is a gate question and gets no dismiss option`)
+  }
+  assert.ok(answers.some((a) => a.answer === 'dismiss' && a.decided_by === 'human' && a.stance === 'overrode' && a.note), 'the answers example shows a dismissal that overrides the recommendation, with its note')
   for (const q of questions) {
     const recommended = q.options.some((o) => /\(Recommended\)$/.test(o.label))
     for (const id of q.ids) {
@@ -411,7 +437,7 @@ test('replaying the Step 6 command, alone in a fresh shell, logs the answered fi
   assert.ok(written.every((x) => x.run_id === 'wf_replay-1'), 'every history row carries the run id')
   const [run] = read1('runs.jsonl')
   assert.equal(run.run_id, 'wf_replay-1'); assert.equal(run.tokens, 4242); assert.equal(run.agents, 13)
-  assert.deepEqual(run.answers, { fix: 0, accept: 1, defer: 1 }); assert.deepEqual(run.engines_down, ['codex'])
+  assert.deepEqual(run.answers, { fix: 0, accept: 1, defer: 1, dismiss: 0 }); assert.deepEqual(run.engines_down, ['codex'])
 })
 test('history v3: orchestrators write outcomes.json from the fixer result and log with --outcomes; -c route and spec-dual carry outcome', () => {
   for (const f of ['agents/spec-orchestrator.md', 'agents/result-fix-orchestrator.md']) {

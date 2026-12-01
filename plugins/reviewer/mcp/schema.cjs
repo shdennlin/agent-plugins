@@ -230,7 +230,9 @@ const SETTLED_BY_DECISION = ['fixed', 'accepted', 'dismissed']
 // checkShape has already checked the types, so shape is false and a wrong value is reported once). Every message names its field.
 // `accepting`: this decision accepts a real issue (an `accept` answer, or an `accepted` row). `accepted` means "a real issue the human
 // chose to live with", and later judgements of noise read it as a human label, so an assistant cannot be the one who accepts.
-function decisionProblems(d, { requireDecider = false, shape = true, accepting = false } = {}) {
+// `dismissing`: this decision says a finding is not a real issue (a `dismiss` answer, or a `dismissed` row that names a decider). That is the
+// label a reviewer's precision is measured from, so it too is the user's call; a dismissed row with no decider (a verifier refuted it) is not checked.
+function decisionProblems(d, { requireDecider = false, shape = true, accepting = false, dismissing = false } = {}) {
   const out = []
   const has = (k) => d[k] !== undefined
   if (!has('decided_by')) {
@@ -240,6 +242,7 @@ function decisionProblems(d, { requireDecider = false, shape = true, accepting =
   }
   if (shape && !DECIDERS.includes(d.decided_by)) out.push(`decided_by: must be one of ${DECIDERS.join(', ')} (got ${JSON.stringify(d.decided_by)})`)
   if (accepting && d.decided_by === 'assistant') out.push('decided_by: an accept is the user\'s choice by definition, so it must be human')
+  if (dismissing && d.decided_by === 'assistant') out.push('decided_by: a dismissal says a finding is not a real issue, which is the user\'s call, so it must be human')
   if (has('stance')) {
     if (!STANCES.includes(d.stance)) { if (shape) out.push(`stance: must be one of ${STANCES.join(', ')} (got ${JSON.stringify(d.stance)})`) }
     else if (d.decided_by !== 'human') out.push('stance: only for decided_by: human (an assistant that decides is acting on its own recommendation)')
@@ -288,7 +291,7 @@ function validateHistoryRow(row) {
     out.push(`engine: must be one of ${ENGINES.join(', ')} or other:<skill> (got ${JSON.stringify(row.engine)})`)
   }
   if (Array.isArray(row.engines)) row.engines.forEach((e, i) => { if (typeof e === 'string' && e && !engineOk(e)) out.push(`engines[${i}]: must be one of ${ENGINES.join(', ')} or other:<skill>`) })
-  out.push(...decisionProblems(row, { shape: false, accepting: row.outcome === 'accepted' }))
+  out.push(...decisionProblems(row, { shape: false, accepting: row.outcome === 'accepted', dismissing: row.outcome === 'dismissed' }))
   if (row.decided_by !== undefined && !SETTLED_BY_DECISION.includes(row.outcome)) {
     out.push(`decided_by: only a row a decision settled (${SETTLED_BY_DECISION.join(', ')}) carries it (outcome is ${JSON.stringify(row.outcome)})`)
   }

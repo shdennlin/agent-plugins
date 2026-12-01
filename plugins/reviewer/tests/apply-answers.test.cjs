@@ -339,3 +339,32 @@ test('a finding id listed twice in one question is kept once, and its rows are c
   const o = out(run({ history: history(), answers: [A('R1-1', 'fix')], questions: [Q('Q1', ['R1-1', 'R1-1'])] }))
   assert.deepEqual(o.questions[0].ids, ['R1-1']); assert.equal(o.questions[0].settled_rows, 2)
 })
+
+// --- dismiss: "this is not a real issue", the label a reviewer's precision is measured from
+test('a human dismiss settles every row of the root as dismissed and carries the decider, the stance and the note', () => {
+  const o = out(run({ history: history(), answers: [A('R1-1', 'dismiss', { stance: 'overrode', note: "chose: This isn't a real issue" })] }))
+  assert.deepEqual(o.rejected, [])
+  for (const f of [o.history[0].findings[0], o.history[1].findings[0]]) assert.deepEqual([f.outcome, f.decided_by, f.stance, f.note], ['dismissed', 'human', 'overrode', "chose: This isn't a real issue"])
+  assert.equal(o.history[0].findings[1].outcome, 'escalated'); assert.equal(o.settled, 2)
+  assert.deepEqual(o.valid.map((a) => a.answer), ['dismiss'])
+  const agreed = out(run({ history: history(), answers: [A('R1-1', 'dismiss', { stance: 'agreed' })] }))
+  assert.equal(agreed.history[0].findings[0].stance, 'agreed'); assert.deepEqual(agreed.rejected, [])
+})
+
+test('an assistant cannot dismiss: the answer is rejected alone, its row stays escalated and the other answers still settle', () => {
+  const r = run({ history: history(), answers: [{ id: 'R1-1', answer: 'dismiss', decided_by: 'assistant' }, A('R1-2', 'fix')] })
+  assert.equal(r.status, 0, r.stderr)
+  const o = out(r)
+  assert.equal(o.rejected.length, 1); assert.match(o.rejected[0].reason, /dismiss.*user.*human/)
+  assert.equal(o.history[0].findings[0].outcome, 'escalated'); assert.equal(o.history[0].findings[1].outcome, 'fixed')
+})
+
+test('a dismissal that overrides the recommendation still needs its note, like any override', () => {
+  const o = out(run({ history: history(), answers: [A('R1-1', 'dismiss', { stance: 'overrode' })] }))
+  assert.equal(o.rejected.length, 1); assert.match(o.rejected[0].reason, /note/)
+})
+
+test('a dismissal of a gate id reaches no row: reported as unmatched, counted, not an error', () => {
+  const o = out(run({ history: history(), answers: [A('gate:validate: x', 'dismiss', { stance: 'agreed' })] }))
+  assert.deepEqual(o.unmatched, ['gate:validate: x']); assert.deepEqual(o.rejected, []); assert.equal(o.valid.length, 1)
+})

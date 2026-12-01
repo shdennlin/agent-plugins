@@ -114,3 +114,33 @@ test('stance travels with the decision: kept with its outcome, dropped when an e
   const same = fold([['HIGH', 'claude', S('overrode', { note: 'one' })], ['LOW', 'codex', S('overrode', { note: 'two' })]])
   assert.deepEqual([same.stance, same.note], ['overrode', 'one'])
 })
+
+// --- a human dismissal beside a sibling the workflow settled differently. The folded row takes the outcome of its worst-severity member
+// (the first one on a tie); only an escalated member overrides that. So a dismissal survives when its member is the row's worst, and
+// is lost (it stays only in questions.jsonl) when a worse or earlier sibling has another outcome: a known limit, pinned here.
+const HDIS = { decided_by: 'human', stance: 'overrode', note: 'chose: not real' }
+const pair = (a, b) => foldFindings([
+  F('Rollback owner is not named', 'design.md:30', a.sev || 'HIGH', 'claude', { outcome: a.outcome, ...(a.dec ? HDIS : {}) }),
+  F('Rollback owner is not named', 'design.md:30', b.sev || 'HIGH', 'codex', { outcome: b.outcome, ...(b.dec ? HDIS : {}) }),
+]).findings
+const dec = (f) => [f.outcome, f.decided_by, f.stance, f.note]
+test('a human dismissal folded with a sibling that is also dismissed keeps the decision', () => {
+  const [f] = pair({ outcome: 'dismissed', dec: true }, { outcome: 'dismissed' })
+  assert.deepEqual(dec(f), ['dismissed', 'human', 'overrode', 'chose: not real'])
+})
+for (const sib of ['fixed', 'accepted', 'residual', 'open']) {
+  test(`a human dismissal that is the worst member of the row keeps it dismissed, with the decision, beside a ${sib} sibling`, () => {
+    const [f] = pair({ outcome: 'dismissed', dec: true, sev: 'HIGH' }, { outcome: sib, sev: 'LOW' })
+    assert.deepEqual(dec(f), ['dismissed', 'human', 'overrode', 'chose: not real'])
+  })
+  test(`a human dismissal that is not the worst member is lost beside a ${sib} sibling: the row is ${sib} and carries no decision (known limit)`, () => {
+    const [f] = pair({ outcome: 'dismissed', dec: true, sev: 'LOW' }, { outcome: sib, sev: 'HIGH' })
+    assert.equal(f.outcome, sib)
+    for (const k of ['decided_by', 'stance', 'note']) assert.ok(!(k in f), `${k} explained an outcome the row no longer has`)
+  })
+}
+test('an escalated sibling keeps the row escalated whatever the dismissal says, and the row carries no decision', () => {
+  const [f] = pair({ outcome: 'dismissed', dec: true }, { outcome: 'escalated' })
+  assert.equal(f.outcome, 'escalated')
+  for (const k of ['decided_by', 'stance', 'note']) assert.ok(!(k in f))
+})

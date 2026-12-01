@@ -50,7 +50,7 @@ test('one call settles the answers, folds and logs every round, and records the 
   assert.equal(rows.find((x) => /Typo/.test(x.title)).outcome, 'fixed')
   const [rr] = lines(runs)
   assert.equal(rr.run_id, 'wf_fin-1'); assert.equal(rr.tokens, 4242); assert.equal(rr.agents, 13); assert.equal(rr.settled, 2)
-  assert.deepEqual(rr.answers, { fix: 0, accept: 1, defer: 1 }); assert.deepEqual(rr.engines_down, ['codex']); assert.equal(rr.degraded_rounds, 1)
+  assert.deepEqual(rr.answers, { fix: 0, accept: 1, defer: 1, dismiss: 0 }); assert.deepEqual(rr.engines_down, ['codex']); assert.equal(rr.degraded_rounds, 1)
 })
 
 test('a blank or missing run id is replaced by a generated one that is the same on every row, and differs between runs', () => {
@@ -70,7 +70,7 @@ test('two answers for one id: the last one settles the row and the run record co
   const o = out(r)
   assert.ok(o.warnings.some((w) => /answer #0 for R1-1 \(fix\) was replaced by the later answer #2 \(accept\)/.test(w)), JSON.stringify(o.warnings))
   assert.ok(lines(history).filter((x) => /rollback owner/i.test(x.title)).every((x) => x.outcome === 'accepted' && x.stance === 'overrode'))
-  assert.deepEqual(lines(runs)[0].answers, { fix: 0, accept: 1, defer: 1 }, 'the replaced fix is not counted')
+  assert.deepEqual(lines(runs)[0].answers, { fix: 0, accept: 1, defer: 1, dismiss: 0 }, 'the replaced fix is not counted')
 })
 
 test('a blank run id is said out loud in the warnings (no runtime record, so tokens, duration and agents stay null); a real run id with a record says nothing', () => {
@@ -126,7 +126,7 @@ test('a malformed answer is rejected alone: the other answers still settle, the 
   assert.equal(rows.length, 3, 'every row is logged')
   assert.ok(rows.filter((x) => /rollback owner/i.test(x.title)).every((x) => x.outcome === 'accepted' && x.decided_by === 'human'))
   assert.equal(o.recorded, true)
-  assert.deepEqual(lines(runs)[0].answers, { fix: 0, accept: 1, defer: 1 }, 'the run record counts the answers that were kept, not the rejected one')
+  assert.deepEqual(lines(runs)[0].answers, { fix: 0, accept: 1, defer: 1, dismiss: 0 }, 'the run record counts the answers that were kept, not the rejected one')
 })
 
 test('forgetting decided_by on one answer costs that answer only: its row stays escalated, the other answers are applied', () => {
@@ -254,4 +254,16 @@ test('a failed run record does not stop the questions from being written', () =>
   const r = run(['--change', 'x', '--run-id', 'wf_sumq'], payload({ answers: humanAnswers, questions: [QS()], result: { rounds: 'two' } }), dir, { RV_PROJECTS_DIR: projects() })
   assert.equal(r.status, 1)
   assert.equal(out(r).recorded, false); assert.equal(lines(questions).length, 1)
+})
+
+test('a human dismiss goes all the way: the rows are dismissed with the decision, the run record counts it, and the question row says what was picked', () => {
+  const { dir, history, runs, questions } = repo()
+  const answers = [{ id: 'R1-1', answer: 'dismiss', decided_by: 'human', stance: 'overrode', note: "chose: This isn't a real issue" }]
+  const q = QS({ options: [{ label: 'Do it (Recommended)', description: 'costs a day.' }, { label: "This isn't a real issue", description: 'drops the finding.' }, { label: '我判斷不了,照你的推薦', description: '交給你決定。' }], chosen: "This isn't a real issue" })
+  const r = run(['--change', 'x', '--run-id', 'wf_dis'], payload({ answers, questions: [q] }), dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(r.status, 0, r.stderr)
+  const rows = lines(history).filter((x) => /rollback owner/i.test(x.title))
+  assert.ok(rows.length >= 1 && rows.every((x) => x.outcome === 'dismissed' && x.decided_by === 'human' && x.stance === 'overrode'), JSON.stringify(rows))
+  assert.deepEqual(lines(runs)[0].answers, { fix: 0, accept: 0, defer: 0, dismiss: 1 })
+  assert.equal(lines(questions)[0].chosen, "This isn't a real issue")
 })

@@ -157,22 +157,25 @@ Retain `history` for Step 6 (history logging).
 If `needsHuman` is non-empty (then `ready` is false unless every entry is LOW), these are blockers the fixer would not or could not resolve on its own —
 they need the user's judgement. The Workflow runs autonomously in the background and cannot
 pause to ask, so resolve them HERE: present them with AskUserQuestion (one per finding, or
-grouped if few), each showing its `id`, severity, location, which engine(s) saw it (`seenBy`), the rationale, and the fixer's `disposition` + `reason` (out-of-scope / contradicts-spec / new-mechanism / bogus / gate-regression / stale), then ask how to handle each (fix a specific way / accept as-is / defer). Put your own recommendation first and end its label with `(Recommended)`, spelled exactly like that, on one option per question; mark none when you have no recommendation. The label is how the stance is read later, so describe the options the same way: give every option the same number of sentences and say what it costs, the recommended one too. The reason you recommend it goes in the last sentence of its description, not in extra sentences; a longer or more favourable description is a nudge, not information (in the real runs the recommended option averaged 128 characters against 65 for the others).
+grouped if few), each showing its `id`, severity, location, which engine(s) saw it (`seenBy`), the rationale, and the fixer's `disposition` + `reason` (out-of-scope / contradicts-spec / new-mechanism / bogus / gate-regression / stale), then ask how to handle each (fix a specific way / accept as-is / not a real issue / defer). Put your own recommendation first and end its label with `(Recommended)`, spelled exactly like that, on one option per question; mark none when you have no recommendation. The label is how the stance is read later, so describe the options the same way: give every option the same number of sentences and say what it costs, the recommended one too. The reason you recommend it goes in the last sentence of its description, not in extra sentences; a longer or more favourable description is a nudge, not information (in the real runs the recommended option averaged 128 characters against 65 for the others).
 
-On every question where you recommend an option, also add one fixed option as the last option: `I can't judge this, go with your recommendation` (in the user's language; for a Chinese-speaking user, exactly `我判斷不了,照你的推薦`). It has no `(Recommended)` label and needs no description beyond one short sentence. It is not an alternative: it lets the user say the detail is too fine, or outside what they know, without having to pretend they agree. A question has at most four options, so with a recommendation and this one, keep at most two others and leave the rest to the user's own "Other". A question with no recommendation gets no such option.
+On every question about a finding, also add one fixed option: `This isn't a real issue` (in the user's language; for a Chinese-speaking user, exactly `這不是真的問題`), placed just before the last option. It is how the user says the reviewer was wrong, and it is offered every time, not only when you doubt the finding, so the share of findings called not real is not biased by your own doubts. Its description is one sentence that says what dismissing costs (the finding is dropped, and the problem stays if it was real). You may mark it `(Recommended)` when you think the finding is wrong, and then it goes first like any recommendation. It does not apply to a gate regression (an id like `gate:validate: …`), which is not a finding. A dismissal applies to every id the question covers, so group findings into one question only when the user would dismiss them together.
+
+On every question where you recommend an option, also add one fixed option as the last option: `I can't judge this, go with your recommendation` (in the user's language; for a Chinese-speaking user, exactly `我判斷不了,照你的推薦`). It has no `(Recommended)` label and needs no description beyond one short sentence. It is not an alternative: it lets the user say the detail is too fine, or outside what they know, without having to pretend they agree. A question has at most four options, so with a recommendation, the dismiss option and this one, keep at most one other alternative (a question with no recommendation gets no such option, so it can keep two) and leave the rest to the user's own "Other". A question with no recommendation gets no "can't judge" option.
 
 Record every answer as
 `{ "id": <the needsHuman id>, "answer": <fix | accept | defer>, "decided_by": <human | assistant>, "stance": <agreed | deferred | overrode, optional>, "note": <one line, optional> }`: the id is the finding's root, which every `history` row of that issue
-also carries. The answer is `fix`, `accept` or `defer`:
+also carries. The answer is `fix`, `accept`, `defer` or `dismiss`:
 - `fix`: apply the chosen fix, and record `fix` only for a fix you actually applied (otherwise record `defer`). It logs as `fixed`.
 - `accept`: a real issue the user chose to live with. It logs as `accepted`, never as `residual` (`residual` only means "still open when the loop ended").
+- `dismiss`: the user says it is not a real issue (or not this change's to fix). It logs as `dismissed`, with the user's choice as `decided_by: human`, so a reviewer's mistakes can be counted.
 - `defer`: the finding stays `escalated`, because it is still waiting for the user.
 
 A `needsHuman` entry whose id is not a finding root (a gate regression has an id like `gate:validate: …`) can be answered the same way. It has no history row to settle, so Step 6 only reports it as unmatched; the answer still counts in the run record.
 
 `decided_by` is required on every answer and is never filled in for you: an answer without it is rejected on its own (its row stays `escalated`; the other answers are still applied).
 - `human`: the user chose it, by picking an option or in their own words.
-- `assistant`: you resolved the item yourself without asking (for example you applied a fix on your own judgement). Say so; never record your own decision as the user's. `accept` is the user's call by definition (a real issue the user chose to live with), so record an `accept` as `human`, and ask the user instead of accepting for them. The script rejects an `accept` recorded as `assistant`.
+- `assistant`: you resolved the item yourself without asking (for example you applied a fix on your own judgement). Say so; never record your own decision as the user's. `accept` is the user's call by definition (a real issue the user chose to live with), so record an `accept` as `human`, and ask the user instead of accepting for them. The script rejects an `accept` recorded as `assistant`. A `dismiss` is the same: the script rejects one recorded as `assistant`, because calling a finding not real is the user's call; when the user picks `This isn't a real issue` and you did not recommend it, that is `overrode`, with the note `chose: This isn't a real issue` if they gave no reason.
 
 `stance` is only for a `human` answer and says how the user met your recommendation, so read it off the option they picked: `agreed` when they picked the option you labelled `(Recommended)`; `deferred` when they picked `I can't judge this, go with your recommendation`, meaning they could not judge (the `answer` is then the one you recommended; a `deferred` says nothing about whether you were right, and an `accept` recorded this way is still the user's accept); `overrode` when they picked another option or wrote their own. Leave `stance` out when you marked no option. Never set it on an `assistant` answer.
 An `overrode` needs a `note`, one line of at most 200 characters: the user's own reason in their own words if they gave one; if they gave none, the option they chose (`chose: <option>`). Never invent a reason, and never ask a second question just for a note. Any other `note` is optional and belongs to whoever `decided_by` names.
@@ -183,6 +186,7 @@ An `overrode` needs a `note`, one line of at most 200 characters: the user's own
   { "id": "R1-7", "answer": "fix", "decided_by": "human", "stance": "overrode", "note": "a total bound is cheaper than per-field caps" },
   { "id": "R1-9", "answer": "accept", "decided_by": "human", "stance": "agreed", "note": "values are already in the L2 raw log" },
   { "id": "R1-10", "answer": "fix", "decided_by": "human", "stance": "deferred" },
+  { "id": "R1-11", "answer": "dismiss", "decided_by": "human", "stance": "overrode", "note": "chose: This isn't a real issue" },
   { "id": "R1-12", "answer": "fix", "decided_by": "assistant", "note": "applied the wording fix in tasks.md 3.2" },
   { "id": "gate:validate: invalid frontmatter", "answer": "defer", "decided_by": "human" }
 ]
@@ -199,22 +203,30 @@ Record every question you ask, as a second list next to the answers: it is the o
   { "id": "Q1", "header": "R1-4", "question": "R1-4: the rollback has no owner. Who owns it?", "options": [
     { "label": "Platform team (Recommended)", "description": "Name the platform team in tasks.md. It costs one line." },
     { "label": "Release manager", "description": "Name the release manager. That role is not defined yet." },
+    { "label": "這不是真的問題", "description": "Drop the finding. The gap stays if it was real." },
     { "label": "我判斷不了,照你的推薦", "description": "交給你決定。" } ], "chosen": "Platform team (Recommended)", "ids": ["R1-4"] },
   { "id": "Q2", "header": "R1-7", "question": "R1-7: how do we bound the payload?", "options": [
     { "label": "Per-field caps (Recommended)", "description": "Cap each field. It needs a cap for every new field." },
     { "label": "Drop the field", "description": "Remove it. Callers lose the detail." },
+    { "label": "這不是真的問題", "description": "Drop the finding. The gap stays if it was real." },
     { "label": "我判斷不了,照你的推薦", "description": "交給你決定。" } ], "chosen": "a total bound is cheaper than per-field caps", "typed": true, "ids": ["R1-7"] },
   { "id": "Q3", "header": "R1-9", "question": "R1-9: the values are already in the raw log. Keep them here too?", "options": [
     { "label": "Accept as is (Recommended)", "description": "Leave it. The duplicate costs a few bytes." },
     { "label": "Remove them", "description": "Delete the copy. Reports lose the inline values." },
+    { "label": "這不是真的問題", "description": "Drop the finding. The gap stays if it was real." },
     { "label": "我判斷不了,照你的推薦", "description": "交給你決定。" } ], "chosen": "Accept as is (Recommended)", "ids": ["R1-9"] },
   { "id": "Q4", "header": "R1-10", "question": "R1-10: which index does the lookup use?", "options": [
     { "label": "Composite index (Recommended)", "description": "Index (change, root). It costs one migration." },
     { "label": "Scan the table", "description": "No change. It slows down as the table grows." },
+    { "label": "這不是真的問題", "description": "Drop the finding. The gap stays if it was real." },
     { "label": "我判斷不了,照你的推薦", "description": "交給你決定。" } ], "chosen": "我判斷不了,照你的推薦", "ids": ["R1-10"] },
   { "id": "Q5", "header": "gate", "question": "The validate gate failed on frontmatter. Fix it now?", "options": [
     { "label": "Fix now", "description": "Edit the frontmatter. It costs a minute." },
-    { "label": "Not now", "description": "Leave it for the next run. The gate stays red." } ], "chosen": "Not now", "ids": ["gate:validate: invalid frontmatter"] }
+    { "label": "Not now", "description": "Leave it for the next run. The gate stays red." } ], "chosen": "Not now", "ids": ["gate:validate: invalid frontmatter"] },
+  { "id": "Q6", "header": "R1-11", "question": "R1-11: the heading is spelled differently in two files. Fix it?", "options": [
+    { "label": "Align the spelling (Recommended)", "description": "Use one spelling in both files. It costs two edits." },
+    { "label": "This isn't a real issue", "description": "Drop the finding. The spellings stay different." },
+    { "label": "我判斷不了,照你的推薦", "description": "交給你決定。" } ], "chosen": "This isn't a real issue", "ids": ["R1-11"] }
 ]
 ```
 
@@ -240,7 +252,7 @@ Do all of it in ONE Bash call. The Bash tool keeps no shell variable from one ca
 `finish-spec-dual.cjs` takes one JSON object, `{ "history": <the Workflow's history>, "answers": <the answers from Step 5>, "questions": <the questions from Step 5>, "result": <the Workflow result without its history:
 { "ready", "enginesClean", "reason", "rounds", "fixRounds", "needsHuman" (a count) }> }`, and runs, in this order:
 
-1. `apply-answers.cjs` settles every `escalated` or `open` row of an answered root, in every round (a re-reported issue leaves one row per round): `fix` becomes `fixed`,
+1. `apply-answers.cjs` settles every `escalated` or `open` row of an answered root, in every round (a re-reported issue leaves one row per round): `fix` becomes `fixed`, `dismiss` becomes `dismissed`,
    `accept` becomes `accepted`, `defer` stays `escalated`, and the answer's `note`, `decided_by` and `stance` go onto the settled rows (a deferred row records none). Rows already settled are left alone. An answer that matches no row
    (a gate regression) is reported as unmatched and does not stop the others. If an answer is malformed (a missing `decided_by`, an override without a note, `stance` on an `assistant` answer), that answer is rejected on its own: its row stays `escalated` with the Workflow's outcome, and every other answer is still applied. If one id has several answers (you asked again and the user changed their mind), the last good one settles the row, the earlier one is named in `warnings` as replaced and is not counted in the run record; put the final answer for each id in `answers` before Step 6, because a late answer cannot be added afterwards.
 2. `fold-findings.cjs` folds each round's union (one entry per defect: two engines naming one issue at one location, or sharing a `pattern`, become one row with both engines).

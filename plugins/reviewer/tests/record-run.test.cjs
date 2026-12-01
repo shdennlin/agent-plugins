@@ -39,7 +39,7 @@ test('appends one row next to history.jsonl, with the result, the answer counts 
   assert.match(row.ts, /^\d{4}-\d{2}-\d{2}T/)
   assert.equal(row.rounds, 3); assert.equal(row.fix_rounds, 2); assert.equal(row.ready, false); assert.equal(row.engines_clean, true)
   assert.equal(row.stop_reason, '36 blockers need human judgement'); assert.equal(row.needs_human, 6)
-  assert.deepEqual(row.answers, { fix: 1, accept: 2, defer: 1 }); assert.equal(row.settled, 5)
+  assert.deepEqual(row.answers, { fix: 1, accept: 2, defer: 1, dismiss: 0 }); assert.equal(row.settled, 5)
   assert.deepEqual(row.engines_down, ['claude:scope', 'codex']); assert.equal(row.degraded_rounds, 2)
   const again = run(['--change', 'x', '--run-id', 'wf_second', '--applied', applied()], result(), dir, { RV_PROJECTS_DIR: projects() })
   assert.equal(again.status, 0, again.stderr); assert.equal(rows(runs).length, 2, 'a second run appends, never rewrites')
@@ -82,7 +82,7 @@ test('without --applied the history-derived fields are null, not guessed; the an
   assert.equal(r.status, 0, r.stderr)
   const row = rows(runs)[0]
   assert.equal(row.engines_down, null); assert.equal(row.degraded_rounds, null); assert.equal(row.settled, null)
-  assert.deepEqual(row.answers, { fix: 1, accept: 2, defer: 1 })
+  assert.deepEqual(row.answers, { fix: 1, accept: 2, defer: 1, dismiss: 0 })
 })
 
 test('bad input is an error and writes nothing: missing flags, unreadable JSON, a non-integer round count, an unknown answer', () => {
@@ -138,4 +138,11 @@ test('buildRow without meta writes both fields as null, never a guess', () => {
   assert.equal(row.plugin_version, null); assert.equal(row.head, null)
   const withMeta = buildRow({ change: 'x', runId: 'wf_x', command: 'spec-dual' }, result(), null, null, '2026-12-01T00:00:00.000Z', { plugin_version: '9.9.9', head: 'a'.repeat(40) })
   assert.equal(withMeta.plugin_version, '9.9.9'); assert.equal(withMeta.head, 'a'.repeat(40))
+})
+
+test('a dismiss answer is counted on its own, so the run record shows how often a finding was called not real', () => {
+  const { dir, runs } = repo()
+  const r = run(['--change', 'x', '--run-id', 'wf_dis'], result({ answers: [{ id: 'R1-1', answer: 'dismiss' }, { id: 'R1-2', answer: 'dismiss' }, { id: 'R1-3', answer: 'fix' }] }), dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(rows(runs)[0].answers, { fix: 1, accept: 0, defer: 0, dismiss: 2 })
 })
