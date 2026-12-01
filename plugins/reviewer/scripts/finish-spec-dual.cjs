@@ -6,12 +6,15 @@
 //   2. fold-findings.cjs   one entry per defect, for each round
 //   3. log-findings.cjs    append that round to history.jsonl, every row carrying the run id
 //   4. record-run.cjs      append one row for the run to runs.jsonl
+//   5. questions           append one row per question asked in Step 5 to questions.jsonl (last, so nothing above can lose it)
 //
-//   node finish-spec-dual.cjs --change <change> [--run-id <id>] < { "history": [...], "answers": [...], "result": {...} }
+//   node finish-spec-dual.cjs --change <change> [--run-id <id>] < { "history": [...], "answers": [...], "questions": [...], "result": {...} }
 //
+// questions (optional): [{ id, header?, question, options: [{label, description?}], chosen, typed?, ids: [finding ids] }], what the user was
+// asked and what they picked, copied as shown; a malformed one is rejected alone, never at the cost of an answer or a history row.
 // result: { ready, enginesClean, reason?, rounds, fixRounds, needsHuman (a count) }, the Workflow result without its history.
 // --run-id: the Workflow's runId (wf_...); blank or missing makes sd-<utc>-<6 hex>, the same for every row of the run.
-// stdout: { run_id, settled, unmatched, rejected: [{id, index, reason}], rounds: [{round, ok, logged?, error?}], recorded, recordError?, warnings }
+// stdout: { run_id, settled, unmatched, rejected: [{id, index, reason}], questions_logged, rejected_questions: [{id, index, reason}], questionsError?, rounds: [{round, ok, logged?, error?}], recorded, recordError?, warnings }
 // Best-effort, never silent: a step that fails is reported and the next one still runs. The exit code is 1 when anything failed
 // or when an answer was rejected, 0 otherwise (an answer for a gate regression that matches no row is only a warning). A malformed
 // answer is rejected on its own (apply-answers): the other answers still settle, and the run record counts only the answers kept.
@@ -21,6 +24,8 @@ const os = require('os')
 const path = require('path')
 const crypto = require('crypto')
 const { spawnSync } = require('child_process')
+const { resolvePaths } = require('./read-rules.cjs')
+const { normalizeChange } = require('../mcp/schema.cjs')
 
 const step = (script, args, input) => spawnSync(process.execPath, [path.join(__dirname, script), ...args], { input, encoding: 'utf8', env: process.env })
 const firstLine = (s) => String(s || '').trim().split('\n')[0] || ''
@@ -44,7 +49,7 @@ function finish(o, input) {
   if (!input || typeof input !== 'object' || !Array.isArray(input.history)) throw new Error('stdin must be {"history": [...], "answers": [...], "result": {...}}')
   const answers = Array.isArray(input.answers) ? input.answers : []
   const runId = o.runId || `sd-${stamp()}-${crypto.randomBytes(3).toString('hex')}`
-  const out = { run_id: runId, settled: 0, unmatched: [], rejected: [], rounds: [], recorded: false, warnings: [] }
+  const out = { run_id: runId, settled: 0, unmatched: [], rejected: [], questions_logged: 0, rejected_questions: [], rounds: [], recorded: false, warnings: [] }
   let failed = false
   // a generated id has no runtime record, so record-run cannot fill tokens, duration or agents; say so instead of leaving them silently null
   if (!o.runId) out.warnings.push(`no run id was given, so ${runId} was generated: tokens, duration and agents are left null (pass the Workflow's runId with --run-id to record them)`)
@@ -52,7 +57,7 @@ function finish(o, input) {
 
   // 1. settle. A malformed answer is rejected on its own (the others still settle); only unreadable input is fatal here, and even
   // then the logging goes on with the workflow's own outcomes.
-  let a = step('apply-answers.cjs', [], JSON.stringify({ history: input.history, answers }))
+  let a = step('apply-answers.cjs', [], JSON.stringify({ history: input.history, answers, questions: input.questions }))
   if (a.status !== 0) {
     out.warnings.push(`answers were not applied: ${firstLine(a.stderr)}`)
     failed = true
@@ -63,7 +68,8 @@ function finish(o, input) {
   }
   const applied = JSON.parse(a.stdout)
   out.settled = applied.settled; out.unmatched = applied.unmatched || []; out.rejected = applied.rejected || []
-  if (out.rejected.length) failed = true
+  out.rejected_questions = applied.rejected_questions || []
+  if (out.rejected.length || out.rejected_questions.length) failed = true
 
   // 2 and 3. fold, then log, one round at a time; a round that fails does not stop the others
   applied.history.forEach((row, i) => {
@@ -90,6 +96,18 @@ function finish(o, input) {
     if (r.status === 0) out.recorded = true
     else { out.recordError = (errLines.filter((x) => x !== note).pop() || 'record-run failed').replace(/^record-run: /, ''); failed = true }
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+
+  // 5. the questions, last: whatever failed above, what was asked is still worth keeping; with none valid no file is made
+  const asked = Array.isArray(applied.questions) ? applied.questions : []
+  if (asked.length) {
+    try {
+      const file = path.join(path.dirname(resolvePaths().history_path), 'questions.jsonl')
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      const ts = new Date().toISOString()
+      fs.appendFileSync(file, asked.map((q) => JSON.stringify({ v: 1, ts, run_id: runId, change: normalizeChange(o.change), ...q })).join('\n') + '\n')
+      out.questions_logged = asked.length
+    } catch (e) { out.questionsError = firstLine(e.message) || 'questions.jsonl could not be written'; failed = true }
+  }
   return { out, failed }
 }
 

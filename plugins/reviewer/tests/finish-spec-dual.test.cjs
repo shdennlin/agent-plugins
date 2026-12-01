@@ -12,7 +12,7 @@ function repo() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'finish-'))
   spawnSync('git', ['init', '-q'], { cwd: dir })
   const d = path.join(dir, '.claude', 'reviewer')
-  return { dir, history: path.join(d, 'history.jsonl'), runs: path.join(d, 'runs.jsonl') }
+  return { dir, history: path.join(d, 'history.jsonl'), runs: path.join(d, 'runs.jsonl'), questions: path.join(d, 'questions.jsonl') }
 }
 function projects(records = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'finish-proj-'))
@@ -187,7 +187,71 @@ test('a bad result summary is reported after the history is already logged; unre
   assert.equal(o.recorded, false); assert.match(o.recordError, /rounds/); assert.ok(fs.existsSync(history)); assert.ok(!fs.existsSync(runs))
   const fresh = repo()
   const junk = run(['--change', 'x'], 'not json', fresh.dir)
-  assert.equal(junk.status, 1); assert.ok(!fs.existsSync(fresh.history))
+  assert.equal(junk.status, 1); assert.ok(!fs.existsSync(fresh.history)); assert.ok(!fs.existsSync(fresh.questions))
   const noChange = run([], payload(), fresh.dir)
   assert.equal(noChange.status, 1); assert.match(noChange.stderr, /--change/)
+})
+
+// --- questions.jsonl: what was asked, one row per question, written last
+const OPTS = [{ label: 'Do it (Recommended)', description: 'costs a day.' }, { label: 'Skip it', description: 'leaves the gap.' }, { label: '我判斷不了,照你的推薦', description: '交給你決定。' }]
+const QS = (extra = {}) => ({ id: 'Q1', header: 'owner', question: 'who owns the rollback?', options: OPTS, chosen: 'Do it (Recommended)', ids: ['R1-1'], ...extra })
+const humanAnswers = [{ id: 'R1-1', answer: 'fix', decided_by: 'human', stance: 'agreed' }]
+
+test('each valid question becomes one row of questions.jsonl next to the history, with the run, the change and a time; the output counts them', () => {
+  const { dir, questions } = repo()
+  const r = run(['--change', 'openspec/changes/x/', '--run-id', 'wf_q1'], payload({ answers: humanAnswers, questions: [QS(), QS({ id: 'Q2', chosen: 'Skip it', ids: ['R1-1'] })] }), dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(r.status, 0, r.stderr)
+  const o = out(r)
+  assert.equal(o.questions_logged, 2); assert.deepEqual(o.rejected_questions, [])
+  const rows = lines(questions)
+  assert.equal(rows.length, 2)
+  const [a] = rows
+  assert.equal(a.v, 1); assert.equal(a.run_id, 'wf_q1'); assert.equal(a.change, 'openspec/changes/x'); assert.match(a.ts, /^\d{4}-\d\d-\d\dT/)
+  assert.deepEqual([a.id, a.header, a.question, a.chosen, a.ids, a.settled_rows], ['Q1', 'owner', 'who owns the rollback?', 'Do it (Recommended)', ['R1-1'], 2])
+  assert.deepEqual(a.options, OPTS)
+  assert.deepEqual(rows.map((x) => x.id), ['Q1', 'Q2'], 'asked twice is two rows')
+})
+
+test('no valid question means no questions.jsonl is created, and the missing record is only a warning', () => {
+  const { dir, questions } = repo()
+  const r = run(['--change', 'x', '--run-id', 'wf_noq'], payload({ answers: humanAnswers }), dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(r.status, 0, r.stderr)
+  const o = out(r)
+  assert.equal(o.questions_logged, 0); assert.ok(!fs.existsSync(questions))
+  assert.ok(o.warnings.some((w) => /answer for R1-1 was the user's but no question records it/.test(w)), JSON.stringify(o.warnings))
+})
+
+test('a malformed question is rejected alone: named in the output, exit 1, the good question is still written, and the history and the run are still recorded', () => {
+  const { dir, history, runs, questions } = repo()
+  const r = run(['--change', 'x', '--run-id', 'wf_badq'], payload({ answers: humanAnswers, questions: [QS(), QS({ id: 'Q2', chosen: 'Do it' })] }), dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(r.status, 1)
+  const o = out(r)
+  assert.deepEqual(o.rejected_questions.map((x) => x.id), ['Q2']); assert.match(o.rejected_questions[0].reason, /none of the option labels/)
+  assert.equal(o.questions_logged, 1); assert.deepEqual(lines(questions).map((x) => x.id), ['Q1'])
+  assert.ok(fs.existsSync(history) && fs.existsSync(runs)); assert.equal(o.recorded, true)
+})
+
+test('questions that is not a list is reported as a rejection (exit 1) and nothing else is lost', () => {
+  const { dir, history, questions } = repo()
+  const r = run(['--change', 'x', '--run-id', 'wf_nl'], payload({ answers: humanAnswers, questions: 'Q1' }), dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(r.status, 1)
+  const o = out(r)
+  assert.equal(o.rejected_questions.length, 1); assert.ok(fs.existsSync(history)); assert.ok(!fs.existsSync(questions)); assert.equal(o.settled, 2)
+})
+
+test('a questions.jsonl that cannot be written is reported, not thrown: exit 1, questionsError set, history and run still recorded', () => {
+  const { dir, history, runs, questions } = repo()
+  fs.mkdirSync(questions, { recursive: true })      // a directory where the file should be
+  const r = run(['--change', 'x', '--run-id', 'wf_nowrite'], payload({ answers: humanAnswers, questions: [QS()] }), dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(r.status, 1, r.stderr)
+  const o = out(r)
+  assert.equal(o.questions_logged, 0); assert.ok(typeof o.questionsError === 'string' && o.questionsError.length > 0)
+  assert.ok(fs.existsSync(history) && fs.existsSync(runs)); assert.equal(o.recorded, true)
+})
+
+test('a failed run record does not stop the questions from being written', () => {
+  const { dir, questions } = repo()
+  const r = run(['--change', 'x', '--run-id', 'wf_sumq'], payload({ answers: humanAnswers, questions: [QS()], result: { rounds: 'two' } }), dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(r.status, 1)
+  assert.equal(out(r).recorded, false); assert.equal(lines(questions).length, 1)
 })
