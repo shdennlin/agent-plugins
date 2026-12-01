@@ -294,3 +294,29 @@ test('a finding the fixer called bogus and the user dismissed is logged as dismi
   const owner = lines(history).filter((x) => /rollback owner/i.test(x.title))
   assert.ok(owner.length === 2 && owner.every((x) => x.outcome === 'dismissed' && x.disposition === 'bogus' && x.decided_by === 'human'), JSON.stringify(owner))
 })
+
+// --- the stance is checked against the pick, so a hand-written Step 6 cannot stamp agreed on a choice the user did not make
+test('a stance that contradicts the user\'s pick is rejected as that answer only: exit 1, the rows stay escalated, the question is still recorded, and the run record counts what was kept', () => {
+  const { dir, history, runs, questions } = repo()
+  const answers = [{ id: 'R1-1', answer: 'fix', decided_by: 'human', stance: 'agreed' }, { id: GATE, answer: 'defer', decided_by: 'human' }]
+  const r = run(['--change', 'x', '--run-id', 'wf_mismatch'], payload({ answers, questions: [QS({ chosen: 'Skip it' })] }), dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(r.status, 1, r.stderr)
+  const o = out(r)
+  assert.deepEqual(o.rejected.map((x) => x.id), ['R1-1']); assert.match(o.rejected[0].reason, /stance: agreed does not match question Q1.*"Skip it".*which means overrode/)
+  assert.ok(o.warnings.some((w) => /answer for R1-1 rejected and not applied.*which means overrode/.test(w)), JSON.stringify(o.warnings))
+  const owner = lines(history).filter((x) => /rollback owner/i.test(x.title)); assert.equal(owner.length, 2)
+  assert.ok(owner.every((x) => x.outcome === 'escalated' && x.decided_by === undefined && x.stance === undefined), JSON.stringify(owner))
+  assert.equal(o.questions_logged, 1); assert.equal(lines(questions)[0].chosen, 'Skip it', 'what the user actually picked is on record')
+  assert.deepEqual(lines(runs)[0].answers, { fix: 0, accept: 0, defer: 1, dismiss: 0 }, 'the rejected answer is not counted')
+})
+
+test('a stance that matches the pick goes through; a missing stance under a recommendation is a warning that passes through, with exit 0', () => {
+  const { dir, history } = repo()
+  const good = run(['--change', 'x', '--run-id', 'wf_match'], payload({ answers: [{ id: 'R1-1', answer: 'fix', decided_by: 'human', stance: 'deferred' }], questions: [QS({ chosen: '我判斷不了,照你的推薦' })] }), dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(good.status, 0, good.stderr); assert.deepEqual(out(good).rejected, [])
+  assert.ok(lines(history).filter((x) => /rollback owner/i.test(x.title)).every((x) => x.outcome === 'fixed' && x.stance === 'deferred'))
+  const none = repo()
+  const miss = run(['--change', 'x', '--run-id', 'wf_nostance'], payload({ answers: [{ id: 'R1-1', answer: 'fix', decided_by: 'human' }], questions: [QS()] }), none.dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(miss.status, 0, miss.stderr)
+  assert.ok(out(miss).warnings.some((w) => /answer for R1-1 has no stance although question Q1 marked a recommendation/.test(w)), JSON.stringify(out(miss).warnings))
+})

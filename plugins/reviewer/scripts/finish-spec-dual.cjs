@@ -18,6 +18,8 @@
 // Best-effort, never silent: a step that fails is reported and the next one still runs. The exit code is 1 when anything failed
 // or when an answer was rejected, 0 otherwise (an answer for a gate regression that matches no row is only a warning). A malformed
 // answer is rejected on its own (apply-answers): the other answers still settle, and the run record counts only the answers kept.
+// Malformed includes a `stance` that contradicts the pick recorded in `questions` (the (Recommended) option is agreed, the fixed
+// "I can't judge this" option deferred, anything else overrode): that is why `questions` is handed to apply-answers before the settling.
 
 const fs = require('fs')
 const os = require('os')
