@@ -12,10 +12,16 @@
 // budget, and Date is unavailable), but the runtime writes <projects>/<project>/<session>/workflows/<runId>.json with
 // totalTokens, durationMs, agentCount and defaultModel. A run id that starts with wf_ is looked up there; a missing
 // record writes null and says so on stderr: it never fails the run. RV_PROJECTS_DIR overrides ~/.claude/projects (tests).
+//
+// Attribution fields: `plugin_version` is the version in this script's own plugin folder (.claude-plugin/plugin.json), so a change
+// in the numbers can be pinned on a change in the plugin; `head` is the commit the run started from, read in the change's own
+// directory (a change inside a submodule gets the submodule's HEAD) and falling back to the working directory. It marks the
+// starting state, not the reviewed text: the fixes of the run are not committed yet. Either is null when it cannot be read.
 
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
+const { execFileSync } = require('child_process')
 const { resolvePaths } = require('./read-rules.cjs')
 const { normalizeChange } = require('../mcp/schema.cjs')
 
@@ -62,7 +68,24 @@ function findRuntimeRecord(id) {
   return null
 }
 
-function buildRow(o, input, applied, record, ts) {
+function pluginVersion() {
+  try { const v = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '.claude-plugin', 'plugin.json'), 'utf8')).version; return typeof v === 'string' && v ? v : null } catch { return null }
+}
+
+function headOf(change, root) {
+  let cwd = root
+  try {
+    const p = path.resolve(root, normalizeChange(change))
+    const st = fs.statSync(p)
+    cwd = st.isDirectory() ? p : path.dirname(p)
+  } catch { /* the change path is not on disk: the working directory it is */ }
+  try {
+    const h = execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    return /^[0-9a-f]{40,64}$/.test(h) ? h : null
+  } catch { return null }
+}
+
+function buildRow(o, input, applied, record, ts, meta = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('stdin must be a JSON object')
   if (!isCount(input.rounds)) throw new Error('rounds must be a whole number')
   const fixRounds = input.fixRounds === undefined ? 0 : input.fixRounds
@@ -91,6 +114,8 @@ function buildRow(o, input, applied, record, ts) {
     engines_down: enginesDown, degraded_rounds: degraded,
     agents: record ? num(record.agentCount) : null, tokens: record ? num(record.totalTokens) : null,
     duration_ms: record ? num(record.durationMs) : null, model: record && typeof record.defaultModel === 'string' ? record.defaultModel : null,
+    plugin_version: typeof meta.plugin_version === 'string' && meta.plugin_version ? meta.plugin_version : null,
+    head: typeof meta.head === 'string' && meta.head ? meta.head : null,
   }
 }
 
@@ -106,7 +131,7 @@ if (require.main === module) {
   const record = findRuntimeRecord(o.runId)
   if (!record && /^wf_/.test(o.runId)) process.stderr.write(`record-run: no runtime record for ${o.runId}; tokens, duration, agents and model are left null\n`)
   let row
-  try { row = buildRow(o, input, applied, record, new Date().toISOString()) } catch (e) { fail(e.message) }
+  try { row = buildRow(o, input, applied, record, new Date().toISOString(), { plugin_version: pluginVersion(), head: headOf(o.change, resolvePaths().git_root) }) } catch (e) { fail(e.message) }
   const file = path.join(path.dirname(resolvePaths().history_path), 'runs.jsonl')
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.appendFileSync(file, JSON.stringify(row) + '\n')

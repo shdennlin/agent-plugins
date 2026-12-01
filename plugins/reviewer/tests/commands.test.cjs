@@ -360,6 +360,11 @@ test('the questions example in spec-dual Step 5 is accepted by apply-answers, co
     }
   }
 })
+test('spec-dual Step 6 says the run record names the plugin version and the starting HEAD, and what HEAD does and does not mean', () => {
+  const s6 = read('commands/spec-dual.md').slice(read('commands/spec-dual.md').indexOf('### Step 6'))
+  assert.match(s6, /`plugin_version`/); assert.match(s6, /`head` commit the run started from/)
+  assert.match(s6, /marks the starting state, not the reviewed text/)
+})
 test('spec-dual Step 6 names questions in its payload, the questions.jsonl step and the output fields to report', () => {
   const sd = read('commands/spec-dual.md')
   const s6 = sd.slice(sd.indexOf('### Step 6'))

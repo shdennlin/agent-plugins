@@ -97,3 +97,45 @@ test('bad input is an error and writes nothing: missing flags, unreadable JSON, 
   assert.equal(ans.status, 1); assert.match(ans.stderr, /answer/)
   assert.ok(!fs.existsSync(runs), 'nothing was written')
 })
+
+// --- which plugin build and which repository state a run belongs to, so a change in the numbers can be pinned on a change in the plugin
+const MANIFEST_VERSION = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '.claude-plugin', 'plugin.json'), 'utf8')).version
+const git = (cwd, ...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' })
+const commit = (cwd) => { fs.writeFileSync(path.join(cwd, 'f.txt'), String(Math.random())); git(cwd, 'add', '.'); git(cwd, 'commit', '-q', '-m', 'c'); return git(cwd, 'rev-parse', 'HEAD').stdout.trim() }
+
+test('the row names the plugin build that ran (read from the script\'s own plugin folder) and the HEAD it started from', () => {
+  const { dir, runs } = repo()
+  const head = commit(dir)
+  const r = run(['--change', 'openspec/changes/x', '--run-id', 'wf_meta'], result(), dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(r.status, 0, r.stderr)
+  const [row] = rows(runs)
+  assert.equal(row.plugin_version, MANIFEST_VERSION); assert.match(MANIFEST_VERSION, /^\d+\.\d+\.\d+/)
+  assert.equal(row.head, head, 'a change directory that does not exist falls back to the working directory\'s HEAD')
+})
+
+test('HEAD is read from the change\'s own directory: a change inside a nested repository (a submodule) gets that repository\'s HEAD, not the outer one', () => {
+  const { dir, runs } = repo()
+  const outer = commit(dir)
+  const inner = path.join(dir, 'openspec'); fs.mkdirSync(path.join(inner, 'changes', 'x'), { recursive: true })
+  git(inner, 'init', '-q'); const innerHead = commit(inner)
+  assert.notEqual(outer, innerHead)
+  const r = run(['--change', 'openspec/changes/x', '--run-id', 'wf_nest'], result(), dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(rows(runs.replace('.claude/reviewer', 'openspec/reviews'))[0].head, innerHead)
+})
+
+test('a repository with no commit yet writes head: null and the run is still recorded', () => {
+  const { dir, runs } = repo()
+  const r = run(['--change', 'x', '--run-id', 'wf_nohead'], result(), dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(r.status, 0, r.stderr)
+  const [row] = rows(runs)
+  assert.equal(row.head, null); assert.equal(row.plugin_version, MANIFEST_VERSION)
+})
+
+test('buildRow without meta writes both fields as null, never a guess', () => {
+  const { buildRow } = require('../scripts/record-run.cjs')
+  const row = buildRow({ change: 'x', runId: 'wf_x', command: 'spec-dual' }, result(), null, null, '2026-12-01T00:00:00.000Z')
+  assert.equal(row.plugin_version, null); assert.equal(row.head, null)
+  const withMeta = buildRow({ change: 'x', runId: 'wf_x', command: 'spec-dual' }, result(), null, null, '2026-12-01T00:00:00.000Z', { plugin_version: '9.9.9', head: 'a'.repeat(40) })
+  assert.equal(withMeta.plugin_version, '9.9.9'); assert.equal(withMeta.head, 'a'.repeat(40))
+})

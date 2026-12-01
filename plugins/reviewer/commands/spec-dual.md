@@ -246,7 +246,7 @@ Do all of it in ONE Bash call. The Bash tool keeps no shell variable from one ca
 2. `fold-findings.cjs` folds each round's union (one entry per defect: two engines naming one issue at one location, or sharing a `pattern`, become one row with both engines).
 3. `log-findings.cjs` logs each round with its `round` and the run id. A round that fails does not stop the others.
 4. `record-run.cjs` appends one row to `runs.jsonl`, next to `history.jsonl`: the rounds, whether it was ready, why it stopped, how many answers of each kind, which engines
-   were down, and the tokens, duration and agents the runtime recorded for this run id.
+   were down, the tokens, duration and agents the runtime recorded for this run id, the `plugin_version` that ran and the `head` commit the run started from (read in the change's own directory, so a change inside a submodule gets the submodule's HEAD; it marks the starting state, not the reviewed text, and either is `null` when it cannot be read).
 5. `questions.jsonl`, next to the other two, gets one row per valid question from Step 5 (`v`, `ts`, `run_id`, `change`, then `id`, `header`, `question`, `options`, `chosen`, `typed` when the user used their own words,
    `ids`, and `settled_rows`, how many history rows the answers to that question settled). It is written last, so a failed round or run record cannot lose it, and no file is made when no question is valid. A malformed question
    (a `chosen` that is none of the option labels without `typed: true`, no `ids`, a repeated id) is rejected on its own: the other questions, every answer and every history row are unaffected. `warnings` also says when an answer the user gave is covered by no question, and when a question names an id nobody answered.
