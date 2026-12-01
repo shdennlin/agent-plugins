@@ -227,3 +227,13 @@ test('a dismissal that carries a decider is the user\'s call: an assistant canno
   assert.deepEqual(validateHistoryRow(row({})), [], 'a verifier-refuted row has no decided_by')
   assert.match(validateHistoryRow(row({ decided_by: 'assistant' })).join('\n'), /decided_by: .*dismiss.*human/)
 })
+
+// --- roots: the workflow's finding ids a row stands for (more than one when engines' findings were folded), so a question's `ids` can be joined to its rows
+test('roots is an optional non-empty list of non-empty strings; a row without it stays valid', () => {
+  const row = (extra) => ({ v: 3, ts: 't', change: 'c', source: 'spec-dual', round: 1, run_id: 'r', engine: 'claude', engines: ['claude'], severity: 'HIGH', category: 'design', title: 't', location: 'a.md', locations: [{ path: 'a.md' }], pattern: 'p', outcome: 'fixed', ...extra })
+  assert.ok(!HISTORY_ROW.required.includes('roots'))
+  assert.deepEqual(validateHistoryRow(row({})), [])
+  assert.deepEqual(validateHistoryRow(row({ roots: ['R1-4'] })), [])
+  assert.deepEqual(validateHistoryRow(row({ roots: ['R1-4', 'R1-7'] })), [])
+  for (const bad of ['R1-4', [], [''], ['R1-4', 7], [null]]) assert.match(validateHistoryRow(row({ roots: bad })).join('\n'), /roots/, JSON.stringify(bad))
+})

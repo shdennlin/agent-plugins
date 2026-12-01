@@ -271,6 +271,7 @@ const HISTORY_ROW = {
     note: { type: 'string', maxLength: 200 },          // optional one-line reason for a decision (required when a human overrides the recommendation)
     decided_by: { type: 'string', enum: DECIDERS },    // who chose the outcome; only on a row an answer settled
     stance: { type: 'string', enum: STANCES },         // human decisions only: agreed, deferred (could not judge) or overrode the recommendation
+    roots: { type: 'array', items: nonEmpty, minItems: 1 },   // the workflow's finding ids this row stands for (several when engines' findings were folded): the join key to a question's `ids`
   },
   required: ['v', 'ts', 'change', 'source', 'round', 'run_id', 'engine', 'engines', 'severity', 'category', 'title', 'location', 'locations', 'pattern', 'outcome'],
   additionalProperties: false,

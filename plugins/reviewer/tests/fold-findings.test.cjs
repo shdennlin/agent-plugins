@@ -144,3 +144,24 @@ test('an escalated sibling keeps the row escalated whatever the dismissal says, 
   assert.equal(f.outcome, 'escalated')
   for (const k of ['decided_by', 'stance', 'note']) assert.ok(!(k in f))
 })
+
+// --- roots: a folded row stands for every member's root, so a question that named either one still finds it
+test('members with different roots fold into one entry whose roots lists them all, sorted, with no root key', () => {
+  const [f] = foldFindings([
+    F('Rollback owner is not named', 'design.md:30', 'HIGH', 'claude', { root: 'R1-7' }),
+    F('Rollback owner is not named', 'design.md:30', 'HIGH', 'codex', { root: 'R1-4' }),
+  ]).findings
+  assert.deepEqual(f.roots, ['R1-4', 'R1-7']); assert.ok(!('root' in f))
+})
+test('one member keeps its root as a one-item list; members with no root give no roots key; already-folded roots are carried', () => {
+  const out = foldFindings([
+    F('Goal is not measurable', 'proposal.md:4', 'HIGH', 'claude', { root: 'R1-1' }),
+    F('No rollback section', 'design.md:30', 'MEDIUM', 'claude'),
+    F('Missing owner', 'tasks.md:2', 'MEDIUM', 'claude', { roots: ['R2-1', 'R2-2'] }),
+    F('Missing owner', 'tasks.md:2', 'MEDIUM', 'codex', { root: 'R2-3' }),
+  ]).findings
+  const by = (loc) => out.find((x) => x.location === loc)
+  assert.deepEqual(by('proposal.md:4').roots, ['R1-1']); assert.ok(!('root' in by('proposal.md:4')))
+  assert.ok(!('roots' in by('design.md:30')) && !('root' in by('design.md:30')))
+  assert.deepEqual(by('tasks.md:2').roots, ['R2-1', 'R2-2', 'R2-3'])
+})

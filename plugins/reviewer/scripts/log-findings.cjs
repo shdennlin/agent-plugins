@@ -99,6 +99,17 @@ function decisionOf(row) {
   return out
 }
 
+// The workflow's finding id(s) this row stands for, kept as `roots` (a sorted, de-duplicated list) so a question's ids can be joined to
+// the rows it settled. `root` (one id) and `roots` (a folded row's ids) are united; blank or missing writes no key. A wrong type is
+// kept as given so it reaches validation and is named.
+function rootsOf(row) {
+  const given = row.roots
+  if (given !== undefined && given !== null && !Array.isArray(given)) return { roots: given }
+  const list = [row.root, ...(Array.isArray(given) ? given : [])].filter((x) => x !== undefined && x !== null && !(typeof x === 'string' && !x.trim()))
+  if (!list.length) return {}
+  return { roots: list.every((x) => typeof x === 'string') ? [...new Set(list.map((x) => x.trim()))].sort() : list }
+}
+
 // Complete one partial row into a v3 row (normalization only; validation happens afterwards).
 function completeRow(r, o, ts) {
   const row = r && typeof r === 'object' && !Array.isArray(r) ? r : {}
@@ -117,6 +128,7 @@ function completeRow(r, o, ts) {
     outcome: outcomeFor(row, o),
     ...noteOf(row),
     ...decisionOf(row),
+    ...rootsOf(row),
   }
 }
 

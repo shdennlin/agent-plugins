@@ -274,3 +274,13 @@ test('a human dismiss goes all the way: the rows are dismissed with the decision
   assert.deepEqual(lines(runs)[0].answers, { fix: 0, accept: 0, defer: 0, dismiss: 1 })
   assert.equal(lines(questions)[0].chosen, "This isn't a real issue")
 })
+
+test('the history rows carry the workflow\'s finding id as roots, so a question\'s ids reach the rows it settled', () => {
+  const { dir, history } = repo()
+  const r = run(['--change', 'x', '--run-id', 'wf_roots'], payload(), dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(r.status, 0, r.stderr)
+  const rows = lines(history)
+  const owner = rows.filter((x) => /rollback owner/i.test(x.title)); assert.equal(owner.length, 2)
+  assert.ok(owner.every((x) => JSON.stringify(x.roots) === '["R1-1"]' && !('root' in x)), JSON.stringify(owner.map((x) => x.roots)))
+  assert.deepEqual(rows.find((x) => /Typo/.test(x.title)).roots, ['R1-2'])
+})

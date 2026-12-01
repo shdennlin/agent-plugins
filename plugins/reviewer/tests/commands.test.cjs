@@ -404,6 +404,18 @@ test('spec-dual Step 5 asks for the questions in the order asked and for the cal
   const s6 = sd.slice(sd.indexOf('### Step 6'))
   assert.match(s6, /`seq`/); assert.match(s6, /`call`/)
 })
+test('spec-dual Step 6 says the history rows keep the finding ids as roots (a list) for joining to the questions, and no longer says root is dropped', () => {
+  const sd = read('commands/spec-dual.md')
+  const s6 = sd.slice(sd.indexOf('### Step 6'))
+  assert.ok(!/`root` is workflow data and is dropped when logging/.test(sd), 'the old sentence is gone')
+  assert.match(s6, /`root` becomes `roots`/, 'the row keeps the finding id under a new name')
+  assert.match(s6, /a folded row lists every member's root/, 'a folded row stands for all of its members')
+  assert.match(s6, /`ids`[^.]*join[^.]*`run_id`[^.]*`roots`|join[^.]*`run_id`[^.]*`roots`/, 'how a question is joined to its rows')
+})
+test('the answer shape line of spec-dual Step 5 lists every answer kind, dismiss included', () => {
+  const s5 = read('commands/spec-dual.md').slice(read('commands/spec-dual.md').indexOf('### Step 5'), read('commands/spec-dual.md').indexOf('### Step 6'))
+  assert.match(s5, /"answer": <fix \| accept \| defer \| dismiss>/)
+})
 test('spec-dual Step 6 names questions in its payload, the questions.jsonl step and the output fields to report', () => {
   const sd = read('commands/spec-dual.md')
   const s6 = sd.slice(sd.indexOf('### Step 6'))

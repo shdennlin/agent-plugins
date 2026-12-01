@@ -201,3 +201,32 @@ test('a row that still carries the old followed_recommendation does not get it w
   const [a] = rows(history)
   assert.ok(!('followed_recommendation' in a)); assert.equal(a.stance, 'agreed')
 })
+
+// --- roots: the workflow's finding ids, kept so a question's ids can be joined to the rows it settled
+test('a finding\'s root is logged as roots (a list), never as root; roots and root are united, sorted and de-duplicated; none writes no key', () => {
+  const { dir, history } = repo()
+  const r = run(CJS, ['--change', 'x', '--source', 'spec-dual', '--round', '1', '--run-id', 'r1'], JSON.stringify([
+    good({ title: 'A', root: 'R1-4' }),
+    good({ title: 'B', roots: ['R1-7', 'R1-4'], root: 'R1-4' }),
+    good({ title: 'C' }),
+    good({ title: 'D', root: '  ' }),
+    good({ title: 'E', root: null, roots: null }),
+  ]), dir)
+  assert.equal(r.status, 0, r.stderr)
+  const rs = rows(history)
+  assert.deepEqual(rs[0].roots, ['R1-4']); assert.ok(!('root' in rs[0]))
+  assert.deepEqual(rs[1].roots, ['R1-4', 'R1-7']); assert.ok(!('root' in rs[1]))
+  for (const i of [2, 3, 4]) assert.ok(!('roots' in rs[i]), `row ${i} has no root, so no roots key`)
+})
+
+test('a wrong roots value makes the batch invalid and names the field', () => {
+  const { dir, history } = repo()
+  for (const bad of ['R1-4', [7]]) {
+    const r = run(CJS, ['--change', 'x', '--source', 'spec-dual', '--round', '1'], JSON.stringify([good({ roots: bad })]), dir)
+    assert.notEqual(r.status, 0, JSON.stringify(bad)); assert.match(r.stderr, /roots/, JSON.stringify(bad))
+  }
+  assert.ok(!fs.existsSync(history), 'nothing written')
+  const blank = run(CJS, ['--change', 'x', '--source', 'spec-dual', '--round', '1'], JSON.stringify([good({ roots: [''] })]), dir)
+  assert.equal(blank.status, 0, 'a blank id is no id: ignored like a blank root')
+  assert.ok(!('roots' in rows(history)[0]))
+})

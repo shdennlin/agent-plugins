@@ -63,6 +63,10 @@ function foldFindings(findings) {
     const locations = [...new Set(g.map((f) => locKey(f.location)).filter(Boolean))]
     // history vocabulary: agreement is the engines list and `engine` is the primary (claude when it raised it)
     const entry = { ...worst, engines, engine: engines.includes('claude') ? 'claude' : engines[0] }
+    // every member's root, as one sorted list (the row stands for all of them); the single `root` of the worst member is not kept
+    const roots = [...new Set(g.flatMap((f) => [f.root, ...(Array.isArray(f.roots) ? f.roots : [])]).filter((x) => typeof x === 'string' && x))].sort()
+    delete entry.root; delete entry.roots
+    if (roots.length) entry.roots = roots
     const outcome = outcomeOf(g, worst)
     if (outcome) entry.outcome = outcome
     // decided_by, stance and note explain the outcome of the member they came from, not the worst member's

@@ -164,7 +164,7 @@ On every question about a finding, also add one fixed option: `This isn't a real
 On every question where you recommend an option, also add one fixed option as the last option: `I can't judge this, go with your recommendation` (in the user's language; for a Chinese-speaking user, exactly `我判斷不了,照你的推薦`). It has no `(Recommended)` label and needs no description beyond one short sentence. It is not an alternative: it lets the user say the detail is too fine, or outside what they know, without having to pretend they agree. A question has at most four options, so with a recommendation, the dismiss option and this one, keep at most one other alternative (a question with no recommendation gets no such option, so it can keep two) and leave the rest to the user's own "Other". A question with no recommendation gets no "can't judge" option.
 
 Record every answer as
-`{ "id": <the needsHuman id>, "answer": <fix | accept | defer>, "decided_by": <human | assistant>, "stance": <agreed | deferred | overrode, optional>, "note": <one line, optional> }`: the id is the finding's root, which every `history` row of that issue
+`{ "id": <the needsHuman id>, "answer": <fix | accept | defer | dismiss>, "decided_by": <human | assistant>, "stance": <agreed | deferred | overrode, optional>, "note": <one line, optional> }`: the id is the finding's root, which every `history` row of that issue
 also carries. The answer is `fix`, `accept`, `defer` or `dismiss`:
 - `fix`: apply the chosen fix, and record `fix` only for a fix you actually applied (otherwise record `defer`). It logs as `fixed`.
 - `accept`: a real issue the user chose to live with. It logs as `accepted`, never as `residual` (`residual` only means "still open when the loop ended").
@@ -280,5 +280,5 @@ The script auto-detects the target file (`openspec/reviews/history.jsonl` in Spe
 so say so instead of passing over it.
 
 Findings include `category`, `engine` (`claude` or `codex`), `engines` (both engines when both raised it),
-`pattern` and `outcome` — pass them through unchanged; `root` is workflow data and is dropped when logging; `note`, `decided_by` and `stance` are kept. The fold unions
+`pattern` and `outcome` — pass them through unchanged; `root` becomes `roots` when logging: a list of the finding ids the row stands for, so a question's `ids` can be joined to the rows it settled by `run_id` and `roots` (a folded row lists every member's root, sorted); `note`, `decided_by` and `stance` are kept. The fold unions
 `engines` (a member still `escalated` keeps the whole row escalated) and the logging script persists the rows.
