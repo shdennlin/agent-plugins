@@ -132,6 +132,11 @@ git root before and after each fix pass. Default when `change` is a single `open
 folder: `spectra analyze <name> --json` and `spectra validate <name> --json`; pass `[]` to disable.
 A gate regression is escalated to `needsHuman` (disposition `gate-regression`), never auto-reverted.
 
+Decide before you dispatch: one Workflow call per change, which is what Step 6 can record correctly. A run over several
+changes at once is recorded under one change only (its history rows, run row and questions all carry that one name), so
+pass them together only when the user asks for it, and say so. Never start a run and then stop it: it has already spent
+tokens (about 0.5M per change, and a stopped run is not in `runs.jsonl`).
+
 Calling Workflow here is sanctioned: this command's instructions direct you to call it.
 
 ### Step 5: Report and resolve escalations

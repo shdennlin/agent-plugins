@@ -438,6 +438,14 @@ test('spec-dual Step 5 says the script checks the stance against the pick, how e
   const s6 = sd.slice(sd.indexOf('### Step 6'))
   assert.match(s6, /a `stance` that does not match the question's `chosen`/, 'Step 6 lists it among the reasons an answer is rejected')
 })
+test('spec-dual Step 4 says to settle one run or several before dispatching, and never to start a run and stop it', () => {
+  const sd = read('commands/spec-dual.md')
+  const s4 = sd.slice(sd.indexOf('### Step 4'), sd.indexOf('### Step 5'))
+  assert.match(s4, /Decide before you dispatch/, 'the decision comes before the call')
+  assert.match(s4, /one Workflow call per change/, 'the default is one call per change')
+  assert.match(s4, /never start a run and then stop it/i, 'a stopped run still costs its tokens')
+  assert.match(s4, /record(s|ed)? (it )?under one change/, 'a run over several changes is recorded under one change only, and the doc says so')
+})
 test('spec-dual Step 6 says the run record splits the tokens by role and keeps the run status, and that a killed run is not in it', () => {
   const sd = read('commands/spec-dual.md')
   const s6 = sd.slice(sd.indexOf('### Step 6'))
