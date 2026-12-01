@@ -399,3 +399,83 @@ test('settling a row keeps the fixer\'s disposition on it: the answer adds a dec
   const o = out(run({ history: h, answers: [A('R1-1', 'dismiss', { stance: 'agreed' })] }))
   for (const f of [o.history[0].findings[0], o.history[1].findings[0]]) assert.deepEqual([f.outcome, f.disposition, f.decided_by], ['dismissed', 'bogus', 'human'])
 })
+
+// --- stance must agree with what the user actually picked, read off the question: the (Recommended) option is agreed, the fixed
+// "I can't judge this" option is deferred, anything else (another option, or their own words) is overrode. The assistant fills the
+// stance by hand, so the script checks it against the choice instead of trusting it.
+const REC = 'Do it (Recommended)', SKIP = 'Skip it', JUDGE = '我判斷不了,照你的推薦'
+const askedWith = (chosen, extra = {}) => Q('Q1', ['R1-1'], { chosen, ...extra })
+const onlyAnswer = (stance, chosen, extra = {}, ans = {}) => out(run({ history: history(), answers: [A('R1-1', 'fix', { stance, ...(stance === 'overrode' ? { note: 'chose: x' } : {}), ...ans })], questions: [askedWith(chosen, extra)] }))
+
+test('a stance that matches the pick is accepted: the recommended option is agreed, the fixed one deferred, any other (or typed words) overrode', () => {
+  for (const [stance, chosen, extra] of [['agreed', REC], ['deferred', JUDGE], ['deferred', "I can't judge this, go with your recommendation", { options: [{ label: REC }, { label: SKIP }, { label: "I can't judge this, go with your recommendation" }] }], ['overrode', SKIP], ['overrode', 'my own way', { typed: true }]]) {
+    const o = onlyAnswer(stance, chosen, extra)
+    assert.deepEqual(o.rejected, [], `${stance} / ${chosen}`); assert.equal(o.history[0].findings[0].outcome, 'fixed'); assert.equal(o.history[0].findings[0].stance, stance)
+  }
+})
+
+test('a stance that does not match the pick rejects that answer alone: its rows stay escalated, the reason names the question, the pick and what it means, and the other answers still settle', () => {
+  const cases = [['deferred', REC, 'agreed'], ['agreed', JUDGE, 'deferred'], ['agreed', SKIP, 'overrode'], ['overrode', REC, 'agreed'], ['deferred', SKIP, 'overrode']]
+  for (const [stance, chosen, meant] of cases) {
+    const r = run({ history: history(), answers: [A('R1-1', 'fix', { stance, ...(stance === 'overrode' ? { note: 'chose: x' } : {}) }), A('R1-2', 'fix')], questions: [askedWith(chosen)] })
+    assert.equal(r.status, 0, r.stderr)
+    const o = out(r)
+    assert.equal(o.rejected.length, 1, `${stance} vs ${chosen}`); assert.equal(o.rejected[0].id, 'R1-1')
+    assert.ok(o.rejected[0].reason.includes('Q1') && o.rejected[0].reason.includes(JSON.stringify(chosen)) && o.rejected[0].reason.includes(`which means ${meant}`) && o.rejected[0].reason.includes(`stance: ${stance}`), o.rejected[0].reason)
+    assert.equal(o.history[0].findings[0].outcome, 'escalated'); assert.equal(o.history[1].findings[0].outcome, 'escalated')
+    assert.equal(o.history[0].findings[1].outcome, 'fixed', 'the other answer settled')
+    assert.deepEqual(o.valid.map((a) => a.id), ['R1-2'])
+    assert.equal(o.questions.length, 1, 'what was asked is still recorded')
+  }
+  const typed = onlyAnswer('agreed', REC, { typed: true })
+  assert.equal(typed.rejected.length, 1); assert.match(typed.rejected[0].reason, /their own words/)
+})
+
+test('a question that marked no recommendation has nothing to agree with or override: a stance on its answer is rejected, no stance is fine and silent', () => {
+  const none = { options: [{ label: 'Fix now' }, { label: 'Not now' }], chosen: 'Not now' }
+  const bad = onlyAnswer('overrode', 'Not now', none)
+  assert.equal(bad.rejected.length, 1); assert.match(bad.rejected[0].reason, /marked no recommendation/)
+  const ok = out(run({ history: history(), answers: [A('R1-1', 'fix')], questions: [askedWith('Not now', none)] }))
+  assert.deepEqual(ok.rejected, []); assert.ok(!ok.warnings.some((w) => /no stance/.test(w)), JSON.stringify(ok.warnings))
+})
+
+test('an answer with no stance under a question that marked a recommendation is a warning, not a rejection', () => {
+  const o = out(run({ history: history(), answers: [A('R1-1', 'fix')], questions: [askedWith(REC)] }))
+  assert.deepEqual(o.rejected, []); assert.equal(o.history[0].findings[0].outcome, 'fixed')
+  assert.ok(o.warnings.some((w) => /answer for R1-1 has no stance although question Q1 marked a recommendation/.test(w)), JSON.stringify(o.warnings))
+})
+
+test('only a human answer under a question is checked: an assistant answer, and an answer no question covers, are left alone', () => {
+  const o = out(run({ history: history(), answers: [{ id: 'R1-1', answer: 'fix', decided_by: 'assistant' }, A('R1-2', 'fix', { stance: 'deferred' })], questions: [askedWith(REC)] }))
+  assert.deepEqual(o.rejected, [], 'R1-1 is the assistant\'s and R1-2 has no question')
+  assert.ok(!o.warnings.some((w) => /R1-1 has no stance/.test(w)), 'an assistant\'s answer is not asked, so a missing stance is no omission: '+JSON.stringify(o.warnings))
+})
+
+test('a later answer that fails the check replaces nothing: the earlier good answer stands', () => {
+  const o = out(run({ history: history(), answers: [A('R1-1', 'fix', { stance: 'agreed' }), A('R1-1', 'fix', { stance: 'deferred' })], questions: [askedWith(REC)] }))
+  assert.equal(o.rejected.length, 1); assert.equal(o.history[0].findings[0].stance, 'agreed')
+  assert.ok(!o.warnings.some((w) => /was replaced/.test(w)), JSON.stringify(o.warnings))
+})
+
+test('when two questions cover one id, the last one is the one the answer is checked against', () => {
+  const qs = [askedWith(REC), { ...Q('Q2', ['R1-1']), chosen: JUDGE }]
+  const ok = out(run({ history: history(), answers: [A('R1-1', 'fix', { stance: 'deferred' })], questions: qs }))
+  assert.deepEqual(ok.rejected, [])
+  const bad = out(run({ history: history(), answers: [A('R1-1', 'fix', { stance: 'agreed' })], questions: qs }))
+  assert.equal(bad.rejected.length, 1); assert.match(bad.rejected[0].reason, /question Q2/)
+})
+
+test('a dismissal is read the same way: the dismiss option is overrode unless it was the recommendation, then agreed', () => {
+  const DIS = "This isn't a real issue"
+  const notRec = out(run({ history: history(), answers: [A('R1-1', 'dismiss', { stance: 'overrode', note: 'chose: x' })], questions: [askedWith(DIS, { options: [{ label: REC }, { label: DIS }, { label: JUDGE }] })] }))
+  assert.deepEqual(notRec.rejected, []); assert.equal(notRec.history[0].findings[0].outcome, 'dismissed')
+  const rec = out(run({ history: history(), answers: [A('R1-1', 'dismiss', { stance: 'agreed' })], questions: [askedWith(DIS + ' (Recommended)', { options: [{ label: DIS + ' (Recommended)' }, { label: SKIP }, { label: JUDGE }] })] }))
+  assert.deepEqual(rec.rejected, [])
+  const wrong = out(run({ history: history(), answers: [A('R1-1', 'dismiss', { stance: 'agreed' })], questions: [askedWith(DIS, { options: [{ label: REC }, { label: DIS }, { label: JUDGE }] })] }))
+  assert.equal(wrong.rejected.length, 1)
+})
+
+test('a question that was itself rejected is not a reference: the answer under it is applied unchecked', () => {
+  const o = out(run({ history: history(), answers: [A('R1-1', 'fix', { stance: 'deferred' })], questions: [askedWith('not an option')] }))
+  assert.equal(o.questions.length, 0); assert.deepEqual(o.rejected, []); assert.equal(o.history[0].findings[0].outcome, 'fixed')
+})

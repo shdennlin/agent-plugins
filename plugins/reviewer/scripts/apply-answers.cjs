@@ -15,6 +15,11 @@
 // The row also records who chose (`decided_by`, required on every answer) and, for a human, how they met the assistant's
 // recommendation (`stance`: agreed, deferred because they could not judge, or overrode, which needs a `note` saying why); the
 // rules are decisionProblems in mcp/schema.cjs.
+// The assistant fills `stance` by hand, so it is checked against the pick the question records (`questions[].chosen`): the option
+// labelled `(Recommended)` is agreed, the fixed "I can't judge this" option is deferred, anything else (another option, or the user's
+// own words with typed: true) is overrode. A human answer whose stance says otherwise is rejected on its own, like any malformed
+// answer; a question that marked no recommendation has nothing to agree with or override, so a stance on its answers is rejected too,
+// and an answer with no stance under a question that did is only a warning.
 // A deferred row settles nothing, so it records no decision. Rows already settled are left alone. An answer that reaches no row is reported in `unmatched` and on stderr, never silently
 // dropped and never fatal. A malformed answer is rejected on its own: it is named in `rejected` (id, position, reason) and on
 // stderr, its rows stay as the workflow left them, and every other answer still settles (one slip must not discard the human's
@@ -63,6 +68,28 @@ function questionProblem(q, seen) {
   return null
 }
 
+const RECOMMENDED = /\(Recommended\)$/
+const CANT_JUDGE = /^(我判斷不了|I can't judge this)/
+
+// What picking `chosen` means for how the user met the recommendation; null when the question marked none.
+function stanceMeant(q) {
+  if (!q.options.some((o) => RECOMMENDED.test(o.label.trim()))) return null
+  if (q.typed === true) return 'overrode'
+  if (RECOMMENDED.test(q.chosen.trim())) return 'agreed'
+  if (CANT_JUDGE.test(q.chosen.trim())) return 'deferred'
+  return 'overrode'
+}
+
+// Why an answer's stance contradicts the question it was asked under, or null. An assistant's answer cannot carry a stance (answerProblem
+// refuses it first), an answer no question covers has nothing to check against, and a missing stance is not a contradiction (apply() warns).
+function stanceProblem(a, q) {
+  if (!q) return null
+  const meant = stanceMeant(q)
+  if (meant === null) return a.stance === undefined ? null : `stance: question ${q.id} marked no recommendation, so there is nothing to agree with or override: leave stance out`
+  if (a.stance === undefined || a.stance === meant) return null
+  return `stance: ${a.stance} does not match question ${q.id}: the user picked ${JSON.stringify(q.chosen)}${q.typed === true ? ' (their own words)' : ''}, which means ${meant} (agreed: the (Recommended) option; deferred: "I can't judge this"; overrode: any other option or their own words)`
+}
+
 function apply(input) {
   if (!input || typeof input !== 'object' || !Array.isArray(input.history) || !Array.isArray(input.answers)) {
     throw new Error('stdin must be {"history": [...], "answers": [...]}')
@@ -73,6 +100,26 @@ function apply(input) {
   const rejected = []
   const valid = []
   const answers = []
+  // questions, part 1: validate them first, because an answer is checked against the question it was asked under. A bad question is
+  // rejected alone: it is not recorded, is not a reference for any answer, and costs no answer.
+  const rejectedQuestions = []
+  const seenQ = new Set()
+  const qKept = []
+  const asked = input.questions
+  if (asked !== undefined && !Array.isArray(asked)) rejectedQuestions.push({ id: null, index: null, reason: 'questions must be a list' })
+  ;(Array.isArray(asked) ? asked : []).forEach((q, index) => {
+    const problem = questionProblem(q, seenQ)
+    if (problem) {
+      const id = q && typeof q.id === 'string' && q.id.trim() ? q.id : null
+      rejectedQuestions.push({ id, index, reason: problem })
+      warnings.push(`question ${id === null ? `#${index}` : id} rejected and not recorded: ${problem}`)
+      return
+    }
+    seenQ.add(q.id)
+    qKept.push({ q, index })
+  })
+  // the question an answer was asked under: the last one that names its id (asking again is a new question, and the last answer wins)
+  const questionFor = (id) => { for (let i = qKept.length - 1; i >= 0; i--) if (qKept[i].q.ids.includes(id)) return qKept[i].q; return null }
   // A malformed answer is rejected alone. An answer that reaches no row is not malformed: a needsHuman entry is not always a
   // finding (a gate regression is keyed by the gate, not by a root), and an older workflow sends no root at all. Those are
   // reported, and the answers that do match still settle.
@@ -80,7 +127,7 @@ function apply(input) {
   // dropped from `valid` and named in the warnings. A later answer that is itself rejected replaces nothing.
   const kept = []
   input.answers.forEach((a, index) => {
-    const problem = answerProblem(a)
+    const problem = answerProblem(a) || stanceProblem(a, questionFor(a.id))
     if (problem) {
       const id = a && typeof a.id === 'string' && a.id ? a.id : null
       rejected.push({ id, index, reason: problem })
@@ -119,28 +166,15 @@ function apply(input) {
     }),
   }))
 
-  // questions: one row per question that was asked. A bad one is rejected alone; none of it can cost an answer.
-  const questions = []
-  const rejectedQuestions = []
-  const seenQ = new Set()
-  const asked = input.questions
-  if (asked !== undefined && !Array.isArray(asked)) rejectedQuestions.push({ id: null, index: null, reason: 'questions must be a list' })
-  ;(Array.isArray(asked) ? asked : []).forEach((q, index) => {
-    const problem = questionProblem(q, seenQ)
-    if (problem) {
-      const id = q && typeof q.id === 'string' && q.id.trim() ? q.id : null
-      rejectedQuestions.push({ id, index, reason: problem })
-      warnings.push(`question ${id === null ? `#${index}` : id} rejected and not recorded: ${problem}`)
-      return
-    }
-    seenQ.add(q.id)
+  // questions, part 2: one row per question that was asked, now that the answers have settled (settled_rows).
+  const questions = qKept.map(({ q, index }) => {
     const ids = [...new Set(q.ids)]
-    questions.push({
+    return {
       id: q.id, seq: index + 1, ...(q.call !== undefined ? { call: q.call } : {}), ...(q.header !== undefined ? { header: q.header } : {}), question: q.question,
       options: q.options.map((o) => ({ label: o.label, ...(o.description !== undefined ? { description: o.description } : {}) })),
       chosen: q.chosen, ...(q.typed === true ? { typed: true } : {}), ids,
       settled_rows: ids.reduce((n, id) => n + (settledById.get(id) || 0), 0),
-    })
+    }
   })
   // seq is the position given (a rejected neighbour does not renumber it); call is supplied, since the script cannot see which
   // AskUserQuestion call a question came from, and without it the size of a batch (how tired the user was) is unknown
@@ -149,6 +183,10 @@ function apply(input) {
   // omission is loud: only the user's answers were asked, and every one of them should sit under a question
   const covered = new Set(questions.flatMap((q) => q.ids))
   for (const a of valid) if (a.decided_by === 'human' && !covered.has(a.id)) warnings.push(`answer for ${a.id} was the user's but no question records it, so questions.jsonl will not show what was asked`)
+  for (const a of valid) {
+    const q = a.decided_by === 'human' && a.stance === undefined ? questionFor(a.id) : null
+    if (q && stanceMeant(q) !== null) warnings.push(`answer for ${a.id} has no stance although question ${q.id} marked a recommendation, so the record cannot say how the user met it`)
+  }
   const answered = new Set(valid.map((a) => a.id))
   for (const q of questions) for (const id of q.ids) if (!answered.has(id)) warnings.push(`question ${q.id} names ${id}, which no answer settled`)
   return { history, settled, left, unmatched, rejected, valid, questions, rejected_questions: rejectedQuestions, warnings }

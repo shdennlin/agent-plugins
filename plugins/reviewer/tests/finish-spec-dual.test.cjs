@@ -199,7 +199,7 @@ const humanAnswers = [{ id: 'R1-1', answer: 'fix', decided_by: 'human', stance: 
 
 test('each valid question becomes one row of questions.jsonl next to the history, with the run, the change and a time; the output counts them', () => {
   const { dir, questions } = repo()
-  const r = run(['--change', 'openspec/changes/x/', '--run-id', 'wf_q1'], payload({ answers: humanAnswers, questions: [QS(), QS({ id: 'Q2', chosen: 'Skip it', ids: ['R1-1'] })] }), dir, { RV_PROJECTS_DIR: projects() })
+  const r = run(['--change', 'openspec/changes/x/', '--run-id', 'wf_q1'], payload({ answers: humanAnswers, questions: [QS(), QS({ id: 'Q2', ids: ['R1-1'] })] }), dir, { RV_PROJECTS_DIR: projects() })
   assert.equal(r.status, 0, r.stderr)
   const o = out(r)
   assert.equal(o.questions_logged, 2); assert.deepEqual(o.rejected_questions, [])
