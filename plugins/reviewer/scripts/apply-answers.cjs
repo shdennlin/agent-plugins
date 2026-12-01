@@ -54,6 +54,9 @@ function apply(input) {
   // A malformed answer is rejected alone. An answer that reaches no row is not malformed: a needsHuman entry is not always a
   // finding (a gate regression is keyed by the gate, not by a root), and an older workflow sends no root at all. Those are
   // reported, and the answers that do match still settle.
+  // When one id has several answers (asked again, or the user changed their mind) the last good one counts: the earlier one is
+  // dropped from `valid` and named in the warnings. A later answer that is itself rejected replaces nothing.
+  const kept = []
   input.answers.forEach((a, index) => {
     const problem = answerProblem(a)
     if (problem) {
@@ -62,15 +65,23 @@ function apply(input) {
       warnings.push(`answer ${id === null ? `#${index}` : `for ${id}`} rejected and not applied: ${problem}`)
       return
     }
+    const earlier = kept.findIndex((k) => k.a.id === a.id)
+    if (earlier !== -1) {
+      const [old] = kept.splice(earlier, 1)
+      warnings.push(`answer #${old.index} for ${a.id} (${old.a.answer}) was replaced by the later answer #${index} (${a.answer})`)
+    }
+    kept.push({ a, index })
+  })
+  for (const { a } of kept) {
     valid.push(a)
     let note = a.note
     if (typeof note === 'string' && note.length > NOTE_MAX) {
       note = note.slice(0, NOTE_MAX - 1) + '…'
       warnings.push(`note for ${a.id} was longer than ${NOTE_MAX} characters and was cut`)
     }
-    if (!rows.some((f) => f.root === a.id)) { unmatched.push(a.id); warnings.push(`answer for ${a.id} reaches no history finding (no row has that root)`); return }
+    if (!rows.some((f) => f.root === a.id)) { unmatched.push(a.id); warnings.push(`answer for ${a.id} reaches no history finding (no row has that root)`); continue }
     answers.push({ ...a, note })
-  })
+  }
   let settled = 0, left = 0
   const history = input.history.map((h) => ({
     ...h,

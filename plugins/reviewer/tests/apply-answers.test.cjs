@@ -225,3 +225,38 @@ test('a human who deferred (could not judge) and let the assistant\'s accept sta
   const f = o.history[0].findings[0]
   assert.deepEqual([f.outcome, f.decided_by, f.stance], ['accepted', 'human', 'deferred'])
 })
+
+test('two answers for one id: the last one settles the row, the warnings name the one it replaced, and `valid` keeps only the one that counted', () => {
+  // real gap: a changed mind was dropped silently and the run record counted both answers
+  const r = run({ history: history(), answers: [A('R1-1', 'fix', { stance: 'agreed' }), A('R1-2', 'defer'), A('R1-1', 'accept', { stance: 'overrode', note: 'changed my mind' })] })
+  assert.equal(r.status, 0, r.stderr)
+  const o = out(r)
+  const f = o.history[0].findings[0]
+  assert.deepEqual([f.outcome, f.decided_by, f.stance, f.note], ['accepted', 'human', 'overrode', 'changed my mind'])
+  assert.deepEqual(o.history[1].findings[0].outcome, 'accepted', 'the same root in the other round follows the effective answer')
+  assert.ok(o.warnings.some((w) => /answer #0 for R1-1 \(fix\) was replaced by the later answer #2 \(accept\)/.test(w)), JSON.stringify(o.warnings))
+  assert.equal(o.warnings.length, 1, JSON.stringify(o.warnings))
+  assert.deepEqual(o.valid.map((a) => [a.id, a.answer]), [['R1-2', 'defer'], ['R1-1', 'accept']], 'the replaced answer is not counted')
+  assert.deepEqual(o.rejected, [], 'a replaced answer is not a rejected one')
+})
+
+test('three answers for one id name both replaced answers, and the last one still wins', () => {
+  const o = out(run({ history: history(), answers: [A('R1-1', 'fix'), A('R1-1', 'defer'), A('R1-1', 'accept')] }))
+  assert.equal(o.history[0].findings[0].outcome, 'accepted')
+  assert.equal(o.warnings.filter((w) => /was replaced by the later answer/.test(w)).length, 2, JSON.stringify(o.warnings))
+  assert.equal(o.valid.length, 1)
+})
+
+test('a later answer that is itself rejected does not replace an earlier good one', () => {
+  const o = out(run({ history: history(), answers: [A('R1-1', 'fix'), A('R1-1', 'accept', { decided_by: 'assistant' })] }))
+  assert.equal(o.history[0].findings[0].outcome, 'fixed')
+  assert.equal(o.rejected.length, 1)
+  assert.ok(!o.warnings.some((w) => /was replaced/.test(w)), JSON.stringify(o.warnings))
+  assert.deepEqual(o.valid.map((a) => a.answer), ['fix'])
+})
+
+test('answers for different ids never replace each other', () => {
+  const o = out(run({ history: history(), answers: [A('R1-1', 'fix'), A('R1-2', 'accept')] }))
+  assert.ok(!o.warnings.some((w) => /was replaced/.test(w)), JSON.stringify(o.warnings))
+  assert.equal(o.valid.length, 2)
+})

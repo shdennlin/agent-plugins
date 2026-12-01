@@ -62,6 +62,17 @@ test('a blank or missing run id is replaced by a generated one that is the same 
   assert.deepEqual(lines(runs).map((x) => x.run_id), [a.run_id, b.run_id])
 })
 
+test('two answers for one id: the last one settles the row and the run record counts only the answers that took effect', () => {
+  const { dir, history, runs } = repo()
+  const answers = [{ id: 'R1-1', answer: 'fix', decided_by: 'human', stance: 'agreed' }, { id: GATE, answer: 'defer', decided_by: 'human' }, { id: 'R1-1', answer: 'accept', decided_by: 'human', stance: 'overrode', note: 'changed my mind' }]
+  const r = run(['--change', 'x', '--run-id', 'wf_twice'], payload({ answers }), dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(r.status, 0, r.stderr)
+  const o = out(r)
+  assert.ok(o.warnings.some((w) => /answer #0 for R1-1 \(fix\) was replaced by the later answer #2 \(accept\)/.test(w)), JSON.stringify(o.warnings))
+  assert.ok(lines(history).filter((x) => /rollback owner/i.test(x.title)).every((x) => x.outcome === 'accepted' && x.stance === 'overrode'))
+  assert.deepEqual(lines(runs)[0].answers, { fix: 0, accept: 1, defer: 1 }, 'the replaced fix is not counted')
+})
+
 test('a blank run id is said out loud in the warnings (no runtime record, so tokens, duration and agents stay null); a real run id with a record says nothing', () => {
   // real case: four runs were recorded with generated sd- ids and tokens null, and the output showed warnings: []
   const { dir } = repo()
