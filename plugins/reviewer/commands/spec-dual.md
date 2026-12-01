@@ -225,7 +225,7 @@ SPEC_DUAL_JSON
 ```
 
 The run id is the `runId` in the Workflow tool's result (it starts with `wf_`). It ties the history rows, the `runs.jsonl` row and the runtime's own record of the run
-together, and it differs on every re-run of the same change. If the result shows no `runId`, pass `--run-id ""` and the script makes one.
+together, and it differs on every re-run of the same change. If the result shows no `runId`, pass `--run-id ""` and the script makes one, and says in `warnings` that tokens, duration and agents are then left null. A `--change` that contains whitespace is refused (exit 1, nothing written): when you call this for several changes in a loop, pass each change and run id as its own quoted argument, because zsh does not split an unquoted variable.
 
 It prints one JSON line, `{ run_id, settled, unmatched, rejected, rounds, recorded, warnings }`. Report in one line how many rows the user's answers settled and the
 `run_id`; name any `unmatched` ids, any failed round, every entry of `rejected` (its `id` and `reason`, such as a missing `decided_by`), and any other `warnings` (for example that the runtime record was not found). For a rejected answer, tell the user which one and why: its row stays `escalated`, and the answer was not recorded; do not re-run Step 6 to repair it, because that would log every row twice.

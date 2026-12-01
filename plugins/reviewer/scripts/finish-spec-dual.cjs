@@ -46,6 +46,8 @@ function finish(o, input) {
   const runId = o.runId || `sd-${stamp()}-${crypto.randomBytes(3).toString('hex')}`
   const out = { run_id: runId, settled: 0, unmatched: [], rejected: [], rounds: [], recorded: false, warnings: [] }
   let failed = false
+  // a generated id has no runtime record, so record-run cannot fill tokens, duration or agents; say so instead of leaving them silently null
+  if (!o.runId) out.warnings.push(`no run id was given, so ${runId} was generated: tokens, duration and agents are left null (pass the Workflow's runId with --run-id to record them)`)
   if (input.answers !== undefined && !Array.isArray(input.answers)) { out.warnings.push('answers is not a list: none applied'); failed = true }
 
   // 1. settle. A malformed answer is rejected on its own (the others still settle); only unreadable input is fatal here, and even

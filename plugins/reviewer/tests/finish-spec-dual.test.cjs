@@ -62,6 +62,16 @@ test('a blank or missing run id is replaced by a generated one that is the same 
   assert.deepEqual(lines(runs).map((x) => x.run_id), [a.run_id, b.run_id])
 })
 
+test('a blank run id is said out loud in the warnings (no runtime record, so tokens, duration and agents stay null); a real run id with a record says nothing', () => {
+  // real case: four runs were recorded with generated sd- ids and tokens null, and the output showed warnings: []
+  const { dir } = repo()
+  const P = projects({ 'wf_have': { runId: 'wf_have', totalTokens: 1, durationMs: 1, agentCount: 1, defaultModel: 'm' } })
+  const blank = out(run(['--change', 'x', '--run-id', ''], payload(), dir, { RV_PROJECTS_DIR: P })), missing = out(run(['--change', 'x'], payload(), dir, { RV_PROJECTS_DIR: P }))
+  for (const o of [blank, missing]) assert.ok(o.warnings.some((w) => /no run id.*generated.*tokens, duration and agents are left null/.test(w)), JSON.stringify(o.warnings))
+  const given = out(run(['--change', 'x', '--run-id', 'wf_have'], payload(), dir, { RV_PROJECTS_DIR: P }))
+  assert.ok(!given.warnings.some((w) => /no run id/.test(w)), JSON.stringify(given.warnings))
+})
+
 test('a --change with whitespace in it is refused before anything is written: it is the sign of a shell variable that was not split', () => {
   // real case: a zsh loop left "openspec/changes/01-x wf_601f…" in one argument and the run id empty; 394 rows were filed under four wrong change keys
   const { dir, history, runs } = repo()
