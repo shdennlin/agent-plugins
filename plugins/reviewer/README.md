@@ -202,6 +202,8 @@ Inject reviewer-aligned rules into your project's `openspec/config.yaml` so spec
 
 Rules are appended per artifact ID (`proposal`, `specs`, `design`, `tasks`). Existing rules are preserved — only new rules are added (dedup by exact match). Run from any project root with an `openspec/config.yaml`.
 
+From the third `/reviewer:spec-dual` run of one change with findings still unsettled, Step 6's `checkpoint.prompt` is true and the assistant tells you the cost so far and asks whether to run again; it is a prompt, never a block.
+
 `/reviewer:init --from-history` does not read `history.jsonl` (about 100 KB more per run); it runs `scripts/history-report.cjs`, which prints a summary: every row in exactly one bucket (invalid, settled, escalated, systemic, incident), the recurring groups widest first under `--top`, and what the cap and the single-change rows left out.
 
 ### Multi-Angle Review and Iterative Fix

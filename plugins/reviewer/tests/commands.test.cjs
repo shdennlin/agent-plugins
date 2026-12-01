@@ -587,3 +587,13 @@ test('the Codex init skill points at init.md for from-history, so the report rul
   assert.ok(!/history-report/.test(sk), 'no second copy of the rule')
   assert.match(sk, /commands\/init\.md/)
 })
+
+test('spec-dual Step 6 says what to do with `checkpoint`: tell the user before proposing another run, ask, and never refuse', () => {
+  const s6 = read('commands/spec-dual.md')
+  const s6b = s6.slice(s6.indexOf('### Step 6'))
+  assert.match(s6b, /`checkpoint`/, 'the output field is named')
+  assert.match(s6b, /`checkpoint\.prompt`[^.]*true/, 'it says when it matters')
+  assert.match(s6b, /`checkpoint\.message`/, 'and what to relay')
+  assert.match(s6b, /never (refuse|stop|block)/i, 'a prompt, not a block')
+  assert.match(s6b, /third run/i, 'and which run it is about')
+})
