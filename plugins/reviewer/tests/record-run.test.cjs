@@ -146,3 +146,59 @@ test('a dismiss answer is counted on its own, so the run record shows how often 
   assert.equal(r.status, 0, r.stderr)
   assert.deepEqual(rows(runs)[0].answers, { fix: 1, accept: 0, defer: 0, dismiss: 2 })
 })
+
+// --- where the tokens went: the runtime record lists every agent with its own tokens, so the row can say how the total splits
+// (the Claude angle reviewers carried 84% of 8.3M tokens in the first measurement). Labels are the workflow's real ones.
+const AGENTS = [
+  { type: 'workflow_phase', index: 1, title: 'Review' },
+  { type: 'workflow_agent', label: 'claude:scope:1', tokens: 158075, state: 'done' },
+  { type: 'workflow_agent', label: 'claude:platform:1', tokens: 247155, state: 'done' },
+  { type: 'workflow_agent', label: 'codex:1', tokens: 45365, state: 'done' },
+  { type: 'workflow_agent', label: 'fix:round1', tokens: 258103, state: 'done' },
+  { type: 'workflow_agent', label: 'claude:scope+design:2', tokens: 191135, state: 'done' },
+  { type: 'workflow_agent', label: 'codex:2', tokens: 57160, state: 'done' },
+  { type: 'workflow_agent', label: 'fix-low', tokens: 1000, state: 'done' },
+  { type: 'workflow_agent', label: 'mystery:1', tokens: 7, state: 'done' },
+]
+const SUM = AGENTS.filter((a) => a.type === 'workflow_agent').reduce((n, a) => n + a.tokens, 0)
+
+test('the row splits the run\'s tokens by role (claude angles, codex, fixer, anything else) from the runtime record, and the roles add up to the agents', () => {
+  const { dir, runs } = repo()
+  const P = projects({ wf_split: { runId: 'wf_split', totalTokens: SUM, durationMs: 1, agentCount: 8, defaultModel: 'm', status: 'completed', workflowProgress: AGENTS } })
+  const r = run(['--change', 'x', '--run-id', 'wf_split'], result(), dir, { RV_PROJECTS_DIR: P })
+  assert.equal(r.status, 0, r.stderr)
+  const [row] = rows(runs)
+  assert.equal(row.status, 'completed')
+  assert.deepEqual(row.tokens_by_role, {
+    claude: { agents: 3, tokens: 158075 + 247155 + 191135 },
+    codex: { agents: 2, tokens: 45365 + 57160 },
+    fixer: { agents: 2, tokens: 258103 + 1000 },
+    other: { agents: 1, tokens: 7 },
+  })
+  const t = row.tokens_by_role
+  assert.equal(Object.values(t).reduce((n, v) => n + v.tokens, 0), SUM)
+})
+
+test('without an unknown label there is no `other` key, and the three fixed roles are always there (zero when the run had none)', () => {
+  const { dir, runs } = repo()
+  const only = AGENTS.filter((a) => a.type !== 'workflow_agent' || /^claude:/.test(a.label))
+  const P = projects({ wf_c: { runId: 'wf_c', totalTokens: 1, durationMs: 1, agentCount: 3, defaultModel: 'm', status: 'completed', workflowProgress: only } })
+  run(['--change', 'x', '--run-id', 'wf_c'], result(), dir, { RV_PROJECTS_DIR: P })
+  assert.deepEqual(rows(runs)[0].tokens_by_role, { claude: { agents: 3, tokens: 158075 + 247155 + 191135 }, codex: { agents: 0, tokens: 0 }, fixer: { agents: 0, tokens: 0 } })
+})
+
+test('no runtime record, or one without workflowProgress, writes null for the split (never zeros), and the status when the record has none is null', () => {
+  const { dir, runs } = repo()
+  const P = projects({ wf_old: { runId: 'wf_old', totalTokens: 5, durationMs: 1, agentCount: 1, defaultModel: 'm' } })
+  run(['--change', 'x', '--run-id', 'wf_old'], result(), dir, { RV_PROJECTS_DIR: P })
+  run(['--change', 'x', '--run-id', 'wf_missing'], result(), dir, { RV_PROJECTS_DIR: P })
+  run(['--change', 'x', '--run-id', 'sd-20261201T000000Z-abcdef'], result(), dir, { RV_PROJECTS_DIR: P })
+  for (const row of rows(runs)) { assert.equal(row.tokens_by_role, null, row.run_id); assert.equal(row.status, null, row.run_id) }
+})
+
+test('an agent whose tokens are not a number is still counted as an agent and adds nothing', () => {
+  const { buildRow } = require('../scripts/record-run.cjs')
+  const rec = { totalTokens: 10, agentCount: 2, workflowProgress: [{ type: 'workflow_agent', label: 'codex:1', tokens: 10 }, { type: 'workflow_agent', label: 'codex:2' }] }
+  const row = buildRow({ change: 'x', runId: 'wf_x', command: 'spec-dual' }, result(), null, rec, '2026-12-01T00:00:00.000Z')
+  assert.deepEqual(row.tokens_by_role.codex, { agents: 2, tokens: 10 })
+})

@@ -85,6 +85,26 @@ function headOf(change, root) {
   } catch { return null }
 }
 
+// Where a run's tokens went. The runtime record lists every agent (workflowProgress) with its own tokens; a label starting `claude:` is an
+// angle reviewer, `codex` the second engine, `fix` the fixer (`fix:round1`, `fix-low`), anything else is `other` so the roles always add up
+// to the agents. claude, codex and fixer are always present (zero when the run had none); `other` only when a label was unknown. No record,
+// or a record without workflowProgress, gives null (never zeros). A run that was killed never reaches Step 6, so this cannot show its cost.
+function costSplit(record) {
+  const status = record && typeof record.status === 'string' ? record.status : null
+  const progress = record && Array.isArray(record.workflowProgress) ? record.workflowProgress : null
+  if (!progress) return { status, tokens_by_role: null }
+  const by = { claude: { agents: 0, tokens: 0 }, codex: { agents: 0, tokens: 0 }, fixer: { agents: 0, tokens: 0 } }
+  for (const a of progress) {
+    if (!a || a.type !== 'workflow_agent') continue
+    const label = String(a.label ?? '')
+    const role = /^claude:/.test(label) ? 'claude' : /^codex/.test(label) ? 'codex' : /^fix/.test(label) ? 'fixer' : 'other'
+    by[role] = by[role] || { agents: 0, tokens: 0 }
+    by[role].agents++
+    if (typeof a.tokens === 'number') by[role].tokens += a.tokens
+  }
+  return { status, tokens_by_role: by }
+}
+
 function buildRow(o, input, applied, record, ts, meta = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('stdin must be a JSON object')
   if (!isCount(input.rounds)) throw new Error('rounds must be a whole number')
@@ -116,6 +136,7 @@ function buildRow(o, input, applied, record, ts, meta = {}) {
     duration_ms: record ? num(record.durationMs) : null, model: record && typeof record.defaultModel === 'string' ? record.defaultModel : null,
     plugin_version: typeof meta.plugin_version === 'string' && meta.plugin_version ? meta.plugin_version : null,
     head: typeof meta.head === 'string' && meta.head ? meta.head : null,
+    ...costSplit(record),
   }
 }
 
@@ -137,4 +158,4 @@ if (require.main === module) {
   fs.appendFileSync(file, JSON.stringify(row) + '\n')
   process.stdout.write(`recorded run ${o.runId} → ${file}\n`)
 }
-module.exports = { buildRow }
+module.exports = { buildRow, costSplit }

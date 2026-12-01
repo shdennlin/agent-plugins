@@ -438,6 +438,13 @@ test('spec-dual Step 5 says the script checks the stance against the pick, how e
   const s6 = sd.slice(sd.indexOf('### Step 6'))
   assert.match(s6, /a `stance` that does not match the question's `chosen`/, 'Step 6 lists it among the reasons an answer is rejected')
 })
+test('spec-dual Step 6 says the run record splits the tokens by role and keeps the run status, and that a killed run is not in it', () => {
+  const sd = read('commands/spec-dual.md')
+  const s6 = sd.slice(sd.indexOf('### Step 6'))
+  assert.match(s6, /`tokens_by_role`[^.]*`claude`[^.]*`codex`[^.]*`fixer`[^.]*`other`/, 'the roles')
+  assert.match(s6, /run's `status`/, 'the status')
+  assert.match(s6, /a killed run never reaches Step 6, so it is not in `runs\.jsonl`/i, 'the blind spot, said plainly')
+})
 test('spec-dual Step 6 names questions in its payload, the questions.jsonl step and the output fields to report', () => {
   const sd = read('commands/spec-dual.md')
   const s6 = sd.slice(sd.indexOf('### Step 6'))
