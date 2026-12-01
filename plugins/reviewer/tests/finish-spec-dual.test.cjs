@@ -212,6 +212,13 @@ test('each valid question becomes one row of questions.jsonl next to the history
   assert.deepEqual(rows.map((x) => x.id), ['Q1', 'Q2'], 'asked twice is two rows')
 })
 
+test('each question row carries its position in the run and the AskUserQuestion call it came from', () => {
+  const { dir, questions } = repo()
+  const r = run(['--change', 'x', '--run-id', 'wf_seq'], payload({ answers: humanAnswers, questions: [QS({ call: 1 }), QS({ id: 'Q2', call: 1 }), QS({ id: 'Q3', call: 2 })] }), dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(lines(questions).map((x) => [x.id, x.seq, x.call]), [['Q1', 1, 1], ['Q2', 2, 1], ['Q3', 3, 2]])
+})
+
 test('no valid question means no questions.jsonl is created, and the missing record is only a warning', () => {
   const { dir, questions } = repo()
   const r = run(['--change', 'x', '--run-id', 'wf_noq'], payload({ answers: humanAnswers }), dir, { RV_PROJECTS_DIR: projects() })

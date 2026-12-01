@@ -192,38 +192,39 @@ An `overrode` needs a `note`, one line of at most 200 characters: the user's own
 ]
 ```
 
-Record every question you ask, as a second list next to the answers: it is the only record of what the user saw and picked, and it is what lets a rate be counted per question instead of per history row (one question often settles several rows). Give each question an id (`Q1`, `Q2` and so on, unique in this run) and record `{ id, header, question, options: [{ label, description }], chosen, typed, ids }`:
+Record every question you ask, as a second list next to the answers: it is the only record of what the user saw and picked, and it is what lets a rate be counted per question instead of per history row (one question often settles several rows). Give each question an id (`Q1`, `Q2` and so on, unique in this run) and record `{ id, call, header, question, options: [{ label, description }], chosen, typed, ids }`:
 - `question`, `header` and every option's `label` and `description` are copied verbatim from what you sent to AskUserQuestion, not summarised, and the fixed `我判斷不了,照你的推薦` option is one of the options.
 - `chosen` is the label the tool returned for the user's pick, copied exactly. When the user used Other, `chosen` is their own words and you add `typed: true`; a paraphrased label is rejected.
 - `ids` lists every `needsHuman` id this question covered (a question that grouped several findings lists all of them).
+- List the questions in the order you asked them: the script reads each question's position in the run off the list (`seq`), which is how a tired user's answers can be told apart later. `call` is the number of the AskUserQuestion call the question was asked in (1 for the first call, 2 for the next, and so on; every question of one call has the same number). The script cannot see the calls, so without it only a warning is raised and the size of the batch is lost.
 - Asking again about the same finding is a new question with a new id: do not overwrite the first. The last answer for that id still wins in `answers`. A question is only a record; it never changes an answer.
 
 ```json
 [
-  { "id": "Q1", "header": "R1-4", "question": "R1-4: the rollback has no owner. Who owns it?", "options": [
+  { "id": "Q1", "call": 1, "header": "R1-4", "question": "R1-4: the rollback has no owner. Who owns it?", "options": [
     { "label": "Platform team (Recommended)", "description": "Name the platform team in tasks.md. It costs one line." },
     { "label": "Release manager", "description": "Name the release manager. That role is not defined yet." },
     { "label": "這不是真的問題", "description": "Drop the finding. The gap stays if it was real." },
     { "label": "我判斷不了,照你的推薦", "description": "交給你決定。" } ], "chosen": "Platform team (Recommended)", "ids": ["R1-4"] },
-  { "id": "Q2", "header": "R1-7", "question": "R1-7: how do we bound the payload?", "options": [
+  { "id": "Q2", "call": 1, "header": "R1-7", "question": "R1-7: how do we bound the payload?", "options": [
     { "label": "Per-field caps (Recommended)", "description": "Cap each field. It needs a cap for every new field." },
     { "label": "Drop the field", "description": "Remove it. Callers lose the detail." },
     { "label": "這不是真的問題", "description": "Drop the finding. The gap stays if it was real." },
     { "label": "我判斷不了,照你的推薦", "description": "交給你決定。" } ], "chosen": "a total bound is cheaper than per-field caps", "typed": true, "ids": ["R1-7"] },
-  { "id": "Q3", "header": "R1-9", "question": "R1-9: the values are already in the raw log. Keep them here too?", "options": [
+  { "id": "Q3", "call": 1, "header": "R1-9", "question": "R1-9: the values are already in the raw log. Keep them here too?", "options": [
     { "label": "Accept as is (Recommended)", "description": "Leave it. The duplicate costs a few bytes." },
     { "label": "Remove them", "description": "Delete the copy. Reports lose the inline values." },
     { "label": "這不是真的問題", "description": "Drop the finding. The gap stays if it was real." },
     { "label": "我判斷不了,照你的推薦", "description": "交給你決定。" } ], "chosen": "Accept as is (Recommended)", "ids": ["R1-9"] },
-  { "id": "Q4", "header": "R1-10", "question": "R1-10: which index does the lookup use?", "options": [
+  { "id": "Q4", "call": 1, "header": "R1-10", "question": "R1-10: which index does the lookup use?", "options": [
     { "label": "Composite index (Recommended)", "description": "Index (change, root). It costs one migration." },
     { "label": "Scan the table", "description": "No change. It slows down as the table grows." },
     { "label": "這不是真的問題", "description": "Drop the finding. The gap stays if it was real." },
     { "label": "我判斷不了,照你的推薦", "description": "交給你決定。" } ], "chosen": "我判斷不了,照你的推薦", "ids": ["R1-10"] },
-  { "id": "Q5", "header": "gate", "question": "The validate gate failed on frontmatter. Fix it now?", "options": [
+  { "id": "Q5", "call": 2, "header": "gate", "question": "The validate gate failed on frontmatter. Fix it now?", "options": [
     { "label": "Fix now", "description": "Edit the frontmatter. It costs a minute." },
     { "label": "Not now", "description": "Leave it for the next run. The gate stays red." } ], "chosen": "Not now", "ids": ["gate:validate: invalid frontmatter"] },
-  { "id": "Q6", "header": "R1-11", "question": "R1-11: the heading is spelled differently in two files. Fix it?", "options": [
+  { "id": "Q6", "call": 2, "header": "R1-11", "question": "R1-11: the heading is spelled differently in two files. Fix it?", "options": [
     { "label": "Align the spelling (Recommended)", "description": "Use one spelling in both files. It costs two edits." },
     { "label": "This isn't a real issue", "description": "Drop the finding. The spellings stay different." },
     { "label": "我判斷不了,照你的推薦", "description": "交給你決定。" } ], "chosen": "This isn't a real issue", "ids": ["R1-11"] }
@@ -259,7 +260,7 @@ Do all of it in ONE Bash call. The Bash tool keeps no shell variable from one ca
 3. `log-findings.cjs` logs each round with its `round` and the run id. A round that fails does not stop the others.
 4. `record-run.cjs` appends one row to `runs.jsonl`, next to `history.jsonl`: the rounds, whether it was ready, why it stopped, how many answers of each kind, which engines
    were down, the tokens, duration and agents the runtime recorded for this run id, the `plugin_version` that ran and the `head` commit the run started from (read in the change's own directory, so a change inside a submodule gets the submodule's HEAD; it marks the starting state, not the reviewed text, and either is `null` when it cannot be read).
-5. `questions.jsonl`, next to the other two, gets one row per valid question from Step 5 (`v`, `ts`, `run_id`, `change`, then `id`, `header`, `question`, `options`, `chosen`, `typed` when the user used their own words,
+5. `questions.jsonl`, next to the other two, gets one row per valid question from Step 5 (`v`, `ts`, `run_id`, `change`, then `id`, `seq` (its position in the list), `call` (the AskUserQuestion call you numbered), `header`, `question`, `options`, `chosen`, `typed` when the user used their own words,
    `ids`, and `settled_rows`, how many history rows the answers to that question settled). It is written last, so a failed round or run record cannot lose it, and no file is made when no question is valid. A malformed question
    (a `chosen` that is none of the option labels without `typed: true`, no `ids`, a repeated id) is rejected on its own: the other questions, every answer and every history row are unaffected. `warnings` also says when an answer the user gave is covered by no question, and when a question names an id nobody answered.
 

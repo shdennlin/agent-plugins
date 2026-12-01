@@ -58,6 +58,7 @@ function questionProblem(q, seen) {
   if (typeof q.chosen !== 'string' || !q.chosen.trim()) return 'chosen: the label the user picked, or their own words with typed: true'
   if (q.typed !== undefined && typeof q.typed !== 'boolean') return 'typed must be true or false'
   if (q.typed !== true && !q.options.some((o) => o.label === q.chosen)) return `chosen ${JSON.stringify(q.chosen)} is none of the option labels (copy the label exactly, or set typed: true for the user's own words)`
+  if (q.call !== undefined && !(Number.isInteger(q.call) && q.call >= 1)) return 'call: the number of the AskUserQuestion call this question was asked in, a positive whole number'
   if (!Array.isArray(q.ids) || !q.ids.length || q.ids.some((x) => typeof x !== 'string' || !x)) return 'ids: the finding ids this question covered, as a non-empty list of strings'
   return null
 }
@@ -135,12 +136,16 @@ function apply(input) {
     seenQ.add(q.id)
     const ids = [...new Set(q.ids)]
     questions.push({
-      id: q.id, ...(q.header !== undefined ? { header: q.header } : {}), question: q.question,
+      id: q.id, seq: index + 1, ...(q.call !== undefined ? { call: q.call } : {}), ...(q.header !== undefined ? { header: q.header } : {}), question: q.question,
       options: q.options.map((o) => ({ label: o.label, ...(o.description !== undefined ? { description: o.description } : {}) })),
       chosen: q.chosen, ...(q.typed === true ? { typed: true } : {}), ids,
       settled_rows: ids.reduce((n, id) => n + (settledById.get(id) || 0), 0),
     })
   })
+  // seq is the position given (a rejected neighbour does not renumber it); call is supplied, since the script cannot see which
+  // AskUserQuestion call a question came from, and without it the size of a batch (how tired the user was) is unknown
+  const noCall = questions.filter((q) => q.call === undefined).map((q) => q.id)
+  if (noCall.length) warnings.push(`${noCall.length === 1 ? 'question' : 'questions'} ${noCall.join(', ')} ${noCall.length === 1 ? 'has' : 'have'} no call number, so the size of the batch ${noCall.length === 1 ? 'it was' : 'they were'} asked in is unknown`)
   // omission is loud: only the user's answers were asked, and every one of them should sit under a question
   const covered = new Set(questions.flatMap((q) => q.ids))
   for (const a of valid) if (a.decided_by === 'human' && !covered.has(a.id)) warnings.push(`answer for ${a.id} was the user's but no question records it, so questions.jsonl will not show what was asked`)

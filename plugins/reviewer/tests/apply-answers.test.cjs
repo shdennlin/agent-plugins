@@ -273,7 +273,7 @@ test('a question comes back as one row: its text, the options as asked (label an
   const o = out(run({ history: history(), answers: [A('R1-1', 'fix', { stance: 'agreed' }), A('R1-2', 'fix', { stance: 'agreed' })], questions: [{ ...q, preview: 'dropped', options: q.options.map((x) => ({ ...x, extra: 1 })) }] }))
   assert.deepEqual(o.rejected_questions, [])
   assert.equal(o.questions.length, 1)
-  assert.deepEqual(o.questions[0], { id: 'Q1', header: 'h', question: 'which way for R1-1, R1-2?', options: q.options, chosen: 'Do it (Recommended)', ids: ['R1-1', 'R1-2'], settled_rows: 3 })
+  assert.deepEqual(o.questions[0], { id: 'Q1', header: 'h', question: 'which way for R1-1, R1-2?', options: q.options, chosen: 'Do it (Recommended)', ids: ['R1-1', 'R1-2'], settled_rows: 3, seq: 1 })
 })
 
 test('the user\'s own words are a valid choice only with typed: true, and are kept as typed', () => {
@@ -367,4 +367,29 @@ test('a dismissal that overrides the recommendation still needs its note, like a
 test('a dismissal of a gate id reaches no row: reported as unmatched, counted, not an error', () => {
   const o = out(run({ history: history(), answers: [A('gate:validate: x', 'dismiss', { stance: 'agreed' })] }))
   assert.deepEqual(o.unmatched, ['gate:validate: x']); assert.deepEqual(o.rejected, []); assert.equal(o.valid.length, 1)
+})
+
+// --- order and batch: where in the run a question came, and which AskUserQuestion call it was asked in (for approval fatigue)
+test('seq is the position the question was given in, counting from 1, and a rejected neighbour does not renumber it', () => {
+  const o = out(run({ history: history(), answers: [A('R1-1', 'fix'), A('R1-2', 'fix')], questions: [Q('Q1', ['R1-1']), { ...Q('Q2', ['R1-2']), chosen: 'nope' }, Q('Q3', ['R1-2'])] }))
+  assert.deepEqual(o.questions.map((x) => [x.id, x.seq]), [['Q1', 1], ['Q3', 3]])
+})
+
+test('call is the number of the AskUserQuestion call the question was asked in; it is kept as given and a missing one is one warning that names the questions', () => {
+  const o = out(run({ history: history(), answers: [A('R1-1', 'fix'), A('R1-2', 'fix')], questions: [Q('Q1', ['R1-1'], { call: 1 }), Q('Q2', ['R1-2'], { call: 2 }), Q('Q3', ['R1-2'])] }))
+  assert.deepEqual(o.questions.map((x) => x.call), [1, 2, undefined])
+  assert.ok(!('call' in o.questions[2]), 'no call key when none was given')
+  const w = o.warnings.filter((x) => /no call number/.test(x))
+  assert.equal(w.length, 1, JSON.stringify(o.warnings)); assert.match(w[0], /Q3/); assert.ok(!/Q1|Q2/.test(w[0]))
+  assert.deepEqual(o.rejected_questions, [])
+  const none = out(run({ history: history(), answers: [A('R1-1', 'fix')], questions: [Q('Q1', ['R1-1'], { call: 1 })] }))
+  assert.ok(!none.warnings.some((x) => /no call number/.test(x)))
+})
+
+test('a call that is not a positive whole number rejects that question alone', () => {
+  for (const bad of [0, -1, 1.5, '2', true, null]) {
+    const o = out(run({ history: history(), answers: [A('R1-1', 'fix')], questions: [Q('Q1', ['R1-1'], { call: bad })] }))
+    assert.equal(o.questions.length, 0, JSON.stringify(bad)); assert.match(o.rejected_questions[0].reason, /call.*positive whole number/, JSON.stringify(bad))
+    assert.equal(o.settled, 2, 'the answer still settles')
+  }
 })
