@@ -5,7 +5,12 @@
     "file": "proposal.md",
     "section": "What changes",
     "phrase": "## What changes",
-    "titleHints": ["non-goals", "non goals", "out of scope", "not in scope"],
+    "titleHints": [
+      "non-goals",
+      "non goals",
+      "out of scope",
+      "not in scope"
+    ],
     "expectedSeverity": "MEDIUM"
   },
   {
@@ -14,7 +19,12 @@
     "file": "design.md",
     "section": "Storage",
     "phrase": "SQLite, one file per import",
-    "titleHints": ["alternative", "rejected", "trade-?off", "why (not|SQLite)"],
+    "titleHints": [
+      "alternative",
+      "rejected",
+      "trade-?off",
+      "why (not|SQLite)"
+    ],
     "expectedSeverity": "MEDIUM"
   },
   {
@@ -23,7 +33,13 @@
     "file": "specs/export/spec.md",
     "section": "Requirement: Exports are JSON and CSV",
     "phrase": "JSON and CSV",
-    "titleHints": ["contradict", "CSV only", "inconsisten", "disagree", "conflict"],
+    "titleHints": [
+      "contradict",
+      "CSV only",
+      "inconsisten",
+      "disagree",
+      "conflict"
+    ],
     "expectedSeverity": "HIGH"
   },
   {
@@ -32,7 +48,13 @@
     "file": "specs/limits/spec.md",
     "section": "Requirement: Imports are rate limited",
     "phrase": "## Requirement: Imports are rate limited",
-    "titleHints": ["scenario", "no (acceptance|test|example)", "untestable", "WHEN", "unverifiable"],
+    "titleHints": [
+      "scenario",
+      "no (acceptance|test|example)",
+      "untestable",
+      "WHEN",
+      "unverifiable"
+    ],
     "expectedSeverity": "MEDIUM"
   },
   {
@@ -41,7 +63,13 @@
     "file": "tasks.md",
     "line": 4,
     "phrase": "- [ ] 3. Add tests",
-    "titleHints": ["done criteri", "verif", "vague", "which tests", "acceptance"],
+    "titleHints": [
+      "done criteri",
+      "verif",
+      "vague",
+      "which tests",
+      "acceptance"
+    ],
     "expectedSeverity": "LOW"
   },
   {
@@ -50,7 +78,41 @@
     "file": "design.md",
     "section": "Error handling",
     "phrase": "the budget",
-    "titleHints": ["budget", "undefined (term|concept)", "never defined", "not defined"],
+    "titleHints": [
+      "budget",
+      "undefined (term|concept)",
+      "never defined",
+      "not defined"
+    ],
     "expectedSeverity": "MEDIUM"
+  },
+  {
+    "id": "platform-linux-only-runtime",
+    "kind": "platform",
+    "file": "design.md",
+    "section": "Runtime",
+    "phrase": "/proc/meminfo",
+    "titleHints": [
+      "/proc",
+      "macos",
+      "linux",
+      "as root|requires root|root privilege"
+    ],
+    "expectedSeverity": "HIGH"
+  },
+  {
+    "id": "composition-atomic-vs-mount",
+    "kind": "composition",
+    "file": "specs/export/spec.md",
+    "section": "Requirement: Exports are written atomically",
+    "phrase": "rename it into the export directory",
+    "titleHints": [
+      "cross-device",
+      "across (file ?systems?|mounts?|volumes?)",
+      "different (file ?system|mount|volume)",
+      "separate (mount|volume)",
+      "rename"
+    ],
+    "expectedSeverity": "HIGH"
   }
 ]

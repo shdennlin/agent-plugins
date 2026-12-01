@@ -12,9 +12,9 @@ const dirs = []
 test.after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }) })
 const mkTmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-recall-fx-')); dirs.push(d); return d }
 
-test('seeds.json holds six spec defects across the spec angles, each with file, phrase, titleHints and expectedSeverity', () => {
-  assert.equal(SEEDS.length, 6)
-  assert.deepEqual([...new Set(SEEDS.map((s) => s.kind))].sort(), ['completeness', 'consistency', 'design', 'scope', 'tasks'])
+test('seeds.json holds eight spec defects across the spec angles (platform and composition included), each with file, phrase, titleHints and expectedSeverity', () => {
+  assert.equal(SEEDS.length, 8)
+  assert.deepEqual([...new Set(SEEDS.map((s) => s.kind))].sort(), ['completeness', 'composition', 'consistency', 'design', 'platform', 'scope', 'tasks'])
   for (const s of SEEDS) for (const k of ['id', 'kind', 'file', 'phrase', 'titleHints', 'expectedSeverity']) assert.ok(k in s, `${s.id}.${k}`)
   for (const s of SEEDS) assert.ok(Array.isArray(s.titleHints) && s.titleHints.length >= 2, `${s.id} has at least two hints`)
 })
