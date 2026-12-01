@@ -235,7 +235,7 @@ test('two answers for one id: the last one settles the row, the warnings name th
   assert.deepEqual([f.outcome, f.decided_by, f.stance, f.note], ['accepted', 'human', 'overrode', 'changed my mind'])
   assert.deepEqual(o.history[1].findings[0].outcome, 'accepted', 'the same root in the other round follows the effective answer')
   assert.ok(o.warnings.some((w) => /answer #0 for R1-1 \(fix\) was replaced by the later answer #2 \(accept\)/.test(w)), JSON.stringify(o.warnings))
-  assert.equal(o.warnings.length, 1, JSON.stringify(o.warnings))
+  assert.equal(o.warnings.filter((w) => /was replaced/.test(w)).length, 1, JSON.stringify(o.warnings))
   assert.deepEqual(o.valid.map((a) => [a.id, a.answer]), [['R1-2', 'defer'], ['R1-1', 'accept']], 'the replaced answer is not counted')
   assert.deepEqual(o.rejected, [], 'a replaced answer is not a rejected one')
 })
@@ -259,4 +259,83 @@ test('answers for different ids never replace each other', () => {
   const o = out(run({ history: history(), answers: [A('R1-1', 'fix'), A('R1-2', 'accept')] }))
   assert.ok(!o.warnings.some((w) => /was replaced/.test(w)), JSON.stringify(o.warnings))
   assert.equal(o.valid.length, 2)
+})
+
+// --- questions: what was asked, so a question is one row of questions.jsonl instead of N history rows
+const Q = (id, ids, extra = {}) => ({
+  id, header: 'h', question: `which way for ${ids.join(', ')}?`,
+  options: [{ label: 'Do it (Recommended)', description: 'costs a day.' }, { label: 'Skip it', description: 'leaves the gap.' }, { label: '我判斷不了,照你的推薦', description: '交給你決定。' }],
+  chosen: 'Do it (Recommended)', ids, ...extra,
+})
+
+test('a question comes back as one row: its text, the options as asked (label and description), the label chosen, the finding ids it covered and how many history rows its answers settled', () => {
+  const q = Q('Q1', ['R1-1', 'R1-2'])
+  const o = out(run({ history: history(), answers: [A('R1-1', 'fix', { stance: 'agreed' }), A('R1-2', 'fix', { stance: 'agreed' })], questions: [{ ...q, preview: 'dropped', options: q.options.map((x) => ({ ...x, extra: 1 })) }] }))
+  assert.deepEqual(o.rejected_questions, [])
+  assert.equal(o.questions.length, 1)
+  assert.deepEqual(o.questions[0], { id: 'Q1', header: 'h', question: 'which way for R1-1, R1-2?', options: q.options, chosen: 'Do it (Recommended)', ids: ['R1-1', 'R1-2'], settled_rows: 3 })
+})
+
+test('the user\'s own words are a valid choice only with typed: true, and are kept as typed', () => {
+  const ok = out(run({ history: history(), answers: [A('R1-1', 'fix')], questions: [Q('Q1', ['R1-1'], { chosen: 'fix it in tasks.md only', typed: true })] }))
+  assert.deepEqual(ok.rejected_questions, []); assert.equal(ok.questions[0].typed, true); assert.equal(ok.questions[0].chosen, 'fix it in tasks.md only')
+  const bad = out(run({ history: history(), answers: [A('R1-1', 'fix')], questions: [Q('Q1', ['R1-1'], { chosen: 'Do it' })] }))
+  assert.equal(bad.questions.length, 0)
+  assert.match(bad.rejected_questions[0].reason, /chosen.*none of the option labels.*typed: true/)
+  assert.ok(!('typed' in out(run({ history: history(), answers: [], questions: [Q('Q1', ['R1-1'])] })).questions[0]), 'no typed key when the user picked an option')
+})
+
+test('a malformed question is rejected alone with its id, index and reason; the good ones are kept and every answer still settles', () => {
+  const noText = { ...Q('Q2', ['R1-2']), question: ' ' }
+  const oneOption = { ...Q('Q3', ['R1-2']), options: [{ label: 'only' }], chosen: 'only' }
+  const noLabel = { ...Q('Q4', ['R1-2']), options: [{ description: 'x' }, { label: 'b' }] }
+  const noIds = { ...Q('Q5', ['R1-2']), ids: [] }
+  const badIds = { ...Q('Q6', ['R1-2']), ids: ['R1-2', 7] }
+  const noChosen = { ...Q('Q7', ['R1-2']), chosen: undefined }
+  const noId = { ...Q('', ['R1-2']) }
+  const dup = Q('Q1', ['R1-2'])
+  const r = run({ history: history(), answers: [A('R1-1', 'fix'), A('R1-2', 'fix')], questions: [Q('Q1', ['R1-1']), noText, oneOption, noLabel, noIds, badIds, noChosen, noId, dup, 'nope'] })
+  assert.equal(r.status, 0, r.stderr)
+  const o = out(r)
+  assert.deepEqual(o.questions.map((x) => x.id), ['Q1'])
+  assert.deepEqual(o.rejected_questions.map((x) => x.index), [1, 2, 3, 4, 5, 6, 7, 8, 9])
+  assert.deepEqual(o.rejected_questions.map((x) => x.id), ['Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7', null, 'Q1', null])
+  const why = o.rejected_questions.map((x) => x.reason)
+  assert.match(why[0], /text of the question/); assert.match(why[1], /at least two/); assert.match(why[2], /label/); assert.match(why[3], /ids/); assert.match(why[4], /ids/); assert.match(why[5], /chosen/); assert.match(why[6], /needs an id/); assert.match(why[7], /used twice/); assert.match(why[8], /object/)
+  assert.equal(o.settled, 3, 'a bad question never costs an answer')
+  assert.ok(o.warnings.some((w) => /question Q2 rejected and not recorded/.test(w)), JSON.stringify(o.warnings))
+})
+
+test('settled_rows counts only what the answers that took effect settled: a replaced answer and a deferred one settle nothing', () => {
+  const o = out(run({ history: history(), answers: [A('R1-1', 'fix'), A('R1-1', 'defer'), A('R1-2', 'defer')], questions: [Q('Q1', ['R1-1', 'R1-2'])] }))
+  assert.equal(o.questions[0].settled_rows, 0)
+  const p = out(run({ history: history(), answers: [A('R1-1', 'defer'), A('R1-1', 'accept')], questions: [Q('Q1', ['R1-1'])] }))
+  assert.equal(p.questions[0].settled_rows, 2)
+})
+
+test('a question asked twice about one finding is two rows: nothing is deduped by finding', () => {
+  const o = out(run({ history: history(), answers: [A('R1-1', 'fix'), A('R1-1', 'accept')], questions: [Q('Q1', ['R1-1']), Q('Q2', ['R1-1'], { chosen: 'Skip it' })] }))
+  assert.deepEqual(o.questions.map((x) => x.id), ['Q1', 'Q2'])
+})
+
+test('omission is loud: a human answer no question covers, and a question naming an id nobody answered, are both said in the warnings (never a rejection)', () => {
+  const o = out(run({ history: history(), answers: [A('R1-1', 'fix'), A('R1-2', 'fix'), { id: 'R1-3', answer: 'fix', decided_by: 'assistant' }], questions: [Q('Q1', ['R1-1', 'R9-9'])] }))
+  assert.deepEqual(o.rejected, []); assert.deepEqual(o.rejected_questions, [])
+  assert.ok(o.warnings.some((w) => /answer for R1-2 was the user's but no question records it/.test(w)), JSON.stringify(o.warnings))
+  assert.ok(!o.warnings.some((w) => /R1-3.*no question/.test(w)), 'an assistant\'s own answer was not asked, so it needs no question')
+  assert.ok(o.warnings.some((w) => /question Q1 names R9-9, which no answer settled/.test(w)), JSON.stringify(o.warnings))
+  const none = out(run({ history: history(), answers: [A('R1-1', 'fix')] }))
+  assert.ok(none.warnings.some((w) => /answer for R1-1 was the user's but no question records it/.test(w)), 'no questions at all is the same omission')
+  assert.deepEqual(none.questions, []); assert.deepEqual(none.rejected_questions, [])
+})
+
+test('questions that is not a list is reported as one rejection and the answers still settle', () => {
+  const o = out(run({ history: history(), answers: [A('R1-1', 'fix')], questions: 'Q1' }))
+  assert.equal(o.rejected_questions.length, 1); assert.match(o.rejected_questions[0].reason, /questions must be a list/)
+  assert.equal(o.settled, 2)
+})
+
+test('a finding id listed twice in one question is kept once, and its rows are counted once', () => {
+  const o = out(run({ history: history(), answers: [A('R1-1', 'fix')], questions: [Q('Q1', ['R1-1', 'R1-1'])] }))
+  assert.deepEqual(o.questions[0].ids, ['R1-1']); assert.equal(o.questions[0].settled_rows, 2)
 })

@@ -41,6 +41,27 @@ function answerProblem(a) {
   return problems.length ? problems.join('; ') : null
 }
 
+// Why one question cannot be recorded, or null. A question is what the user was asked and what they picked, copied as shown:
+// `chosen` must be one of the option labels exactly, or the user's own words with typed: true, or a paraphrase would silently
+// break any later count of who picked the recommended option.
+function questionProblem(q, seen) {
+  if (!q || typeof q !== 'object' || Array.isArray(q)) return 'a question must be an object'
+  if (typeof q.id !== 'string' || !q.id.trim()) return 'every question needs an id'
+  if (seen.has(q.id)) return `question id ${q.id} is used twice`
+  if (typeof q.question !== 'string' || !q.question.trim()) return 'question: the text of the question is required'
+  if (q.header !== undefined && typeof q.header !== 'string') return 'header must be a string'
+  if (!Array.isArray(q.options) || q.options.length < 2) return 'options: the options as asked are required (at least two)'
+  for (const o of q.options) {
+    if (!o || typeof o !== 'object' || typeof o.label !== 'string' || !o.label.trim()) return 'every option needs a label (the text the user saw)'
+    if (o.description !== undefined && typeof o.description !== 'string') return 'an option description must be a string'
+  }
+  if (typeof q.chosen !== 'string' || !q.chosen.trim()) return 'chosen: the label the user picked, or their own words with typed: true'
+  if (q.typed !== undefined && typeof q.typed !== 'boolean') return 'typed must be true or false'
+  if (q.typed !== true && !q.options.some((o) => o.label === q.chosen)) return `chosen ${JSON.stringify(q.chosen)} is none of the option labels (copy the label exactly, or set typed: true for the user's own words)`
+  if (!Array.isArray(q.ids) || !q.ids.length || q.ids.some((x) => typeof x !== 'string' || !x)) return 'ids: the finding ids this question covered, as a non-empty list of strings'
+  return null
+}
+
 function apply(input) {
   if (!input || typeof input !== 'object' || !Array.isArray(input.history) || !Array.isArray(input.answers)) {
     throw new Error('stdin must be {"history": [...], "answers": [...]}')
@@ -83,6 +104,7 @@ function apply(input) {
     answers.push({ ...a, note })
   }
   let settled = 0, left = 0
+  const settledById = new Map()
   const history = input.history.map((h) => ({
     ...h,
     findings: (Array.isArray(h.findings) ? h.findings : []).map((f) => {
@@ -91,10 +113,40 @@ function apply(input) {
       const to = MAP[a.answer]
       if (!to || !SETTLE_FROM.includes(f.outcome)) { left++; return f }
       settled++
+      settledById.set(a.id, (settledById.get(a.id) || 0) + 1)
       return { ...f, outcome: to, ...(a.note !== undefined ? { note: a.note } : {}), decided_by: a.decided_by, ...(a.stance !== undefined ? { stance: a.stance } : {}) }
     }),
   }))
-  return { history, settled, left, unmatched, rejected, valid, warnings }
+
+  // questions: one row per question that was asked. A bad one is rejected alone; none of it can cost an answer.
+  const questions = []
+  const rejectedQuestions = []
+  const seenQ = new Set()
+  const asked = input.questions
+  if (asked !== undefined && !Array.isArray(asked)) rejectedQuestions.push({ id: null, index: null, reason: 'questions must be a list' })
+  ;(Array.isArray(asked) ? asked : []).forEach((q, index) => {
+    const problem = questionProblem(q, seenQ)
+    if (problem) {
+      const id = q && typeof q.id === 'string' && q.id.trim() ? q.id : null
+      rejectedQuestions.push({ id, index, reason: problem })
+      warnings.push(`question ${id === null ? `#${index}` : id} rejected and not recorded: ${problem}`)
+      return
+    }
+    seenQ.add(q.id)
+    const ids = [...new Set(q.ids)]
+    questions.push({
+      id: q.id, ...(q.header !== undefined ? { header: q.header } : {}), question: q.question,
+      options: q.options.map((o) => ({ label: o.label, ...(o.description !== undefined ? { description: o.description } : {}) })),
+      chosen: q.chosen, ...(q.typed === true ? { typed: true } : {}), ids,
+      settled_rows: ids.reduce((n, id) => n + (settledById.get(id) || 0), 0),
+    })
+  })
+  // omission is loud: only the user's answers were asked, and every one of them should sit under a question
+  const covered = new Set(questions.flatMap((q) => q.ids))
+  for (const a of valid) if (a.decided_by === 'human' && !covered.has(a.id)) warnings.push(`answer for ${a.id} was the user's but no question records it, so questions.jsonl will not show what was asked`)
+  const answered = new Set(valid.map((a) => a.id))
+  for (const q of questions) for (const id of q.ids) if (!answered.has(id)) warnings.push(`question ${q.id} names ${id}, which no answer settled`)
+  return { history, settled, left, unmatched, rejected, valid, questions, rejected_questions: rejectedQuestions, warnings }
 }
 
 if (require.main === module) {
