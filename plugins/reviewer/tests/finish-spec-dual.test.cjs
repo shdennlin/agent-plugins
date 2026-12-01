@@ -320,3 +320,66 @@ test('a stance that matches the pick goes through; a missing stance under a reco
   assert.equal(miss.status, 0, miss.stderr)
   assert.ok(out(miss).warnings.some((w) => /answer for R1-1 has no stance although question Q1 marked a recommendation/.test(w)), JSON.stringify(out(miss).warnings))
 })
+
+// --- the checkpoint: on the third run of one change with findings still unsettled, say so (a prompt, never a block)
+const priorRun = (runs, o = {}) => { fs.mkdirSync(path.dirname(runs), { recursive: true }); fs.appendFileSync(runs, JSON.stringify({ v: 1, command: 'spec-dual', change: 'openspec/changes/x', tokens: 1000000, ...o }) + '\n') }
+const noAnswers = () => payload({ answers: [] })
+
+test('the first run of a change gets a checkpoint that counts it (1 of 3) and does not prompt, even with a finding unsettled', () => {
+  const { dir } = repo()
+  const r = run(['--change', 'openspec/changes/x', '--run-id', 'wf_c1'], noAnswers(), dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(r.status, 0, r.stderr)
+  const c = out(r).checkpoint
+  assert.equal(c.runs_on_change, 1); assert.equal(c.threshold, 3); assert.equal(c.unsettled, 1); assert.equal(c.prompt, false)
+})
+
+test('the third run of the same change with a finding unsettled prompts: it counts only this change and this command, names the cost of those runs, and still exits 0', () => {
+  const { dir, runs } = repo()
+  priorRun(runs, { tokens: 900000 }); priorRun(runs, { tokens: null })
+  priorRun(runs, { change: 'openspec/changes/other' }); priorRun(runs, { command: 'result' })
+  fs.appendFileSync(runs, 'not json\n')
+  const P = projects({ wf_c3: { runId: 'wf_c3', totalTokens: 1100000, durationMs: 1, agentCount: 13, defaultModel: 'm' } })
+  const r = run(['--change', 'openspec/changes/x/', '--run-id', 'wf_c3'], noAnswers(), dir, { RV_PROJECTS_DIR: P })
+  assert.equal(r.status, 0, r.stderr)
+  const c = out(r).checkpoint
+  assert.equal(c.runs_on_change, 3); assert.equal(c.prompt, true); assert.equal(c.unsettled, 1)
+  assert.deepEqual(c.tokens, [900000, null, 1100000], 'oldest first, null kept so a missing count is not mistaken for zero')
+  assert.match(c.message, /openspec\/changes\/x\b/); assert.match(c.message, /3 runs/); assert.match(c.message, /1 finding/); assert.match(c.message, /unsettled/)
+  assert.match(c.message, /several changes/, 'a combined run is counted under one change only, and the message says so')
+  assert.match(c.message, /not a block/i)
+})
+
+test('it never prompts when everything was settled, whatever the result says about needsHuman (that count includes the ones the user just answered)', () => {
+  const { dir, runs } = repo()
+  priorRun(runs); priorRun(runs)
+  const p = payload()
+  assert.equal(p.result.needsHuman, 2)
+  const r = run(['--change', 'openspec/changes/x', '--run-id', 'wf_c3b'], p, dir, { RV_PROJECTS_DIR: projects() })
+  const c = out(r).checkpoint
+  assert.equal(c.runs_on_change, 3); assert.equal(c.unsettled, 0); assert.equal(c.prompt, false)
+})
+
+test('unsettled means a finding whose last row is still escalated or open: no answer, a deferred answer and a rejected answer all count, once per root across rounds, and a root the fixer fixed later does not', () => {
+  const { dir, runs } = repo()
+  priorRun(runs); priorRun(runs)
+  const history = [
+    { round: 1, findings: [F('A', 'R1-1', 'escalated'), F('B', 'R1-2', 'escalated'), F('C', 'R1-3', 'escalated'), F('D', 'R1-4', 'escalated'), F('E', 'R1-5', 'open')] },
+    { round: 2, findings: [F('A again', 'R1-1', 'escalated', { location: 'tasks.md §2' }), F('D fixed later', 'R1-4', 'fixed')] },
+  ]
+  const answers = [
+    { id: 'R1-2', answer: 'defer', decided_by: 'human' },            // deferred: stays escalated
+    { id: 'R1-3', answer: 'accept', decided_by: 'assistant' },        // rejected: accept is human-only, so the row stays escalated
+  ]                                                                    // R1-1 has no answer at all; R1-5 is open and unanswered
+  const r = run(['--change', 'openspec/changes/x', '--run-id', 'wf_c3c'], payload({ history, answers }), dir, { RV_PROJECTS_DIR: projects() })
+  const o = out(r)
+  assert.equal(o.rejected.length, 1, 'the assistant accept was rejected')
+  assert.equal(o.checkpoint.unsettled, 4, 'R1-1 (once, two rows), R1-2, R1-3 and R1-5; not R1-4')
+  assert.equal(o.checkpoint.prompt, true)
+})
+
+test('a fourth run prompts as well (the threshold is a floor, not a one-off)', () => {
+  const { dir, runs } = repo()
+  for (let i = 0; i < 3; i++) priorRun(runs)
+  const r = run(['--change', 'openspec/changes/x', '--run-id', 'wf_c4'], noAnswers(), dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(out(r).checkpoint.runs_on_change, 4); assert.equal(out(r).checkpoint.prompt, true)
+})

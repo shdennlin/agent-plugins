@@ -7,6 +7,9 @@
 //   3. log-findings.cjs    append that round to history.jsonl, every row carrying the run id
 //   4. record-run.cjs      append one row for the run to runs.jsonl
 //   5. questions           append one row per question asked in Step 5 to questions.jsonl (last, so nothing above can lose it)
+// and then reports `checkpoint`: how many spec-dual runs runs.jsonl holds for this change (this one included) and how many findings
+// the user left unsettled; from the third run on with any unsettled, `prompt` is true and `message` says what to tell the user. It is
+// a prompt, never a block, and it never changes the exit code.
 //
 //   node finish-spec-dual.cjs --change <change> [--run-id <id>] < { "history": [...], "answers": [...], "questions": [...], "result": {...} }
 //
@@ -31,6 +34,37 @@ const { normalizeChange } = require('../mcp/schema.cjs')
 
 const step = (script, args, input) => spawnSync(process.execPath, [path.join(__dirname, script), ...args], { input, encoding: 'utf8', env: process.env })
 const firstLine = (s) => String(s || '').trim().split('\n')[0] || ''
+// The third run of one change is the point to stop and ask. "Unsettled" is what the user's answers left: a finding whose last row (rounds
+// in order) is still escalated or open: no answer, a deferred answer and a rejected answer all leave it so. It is not result.needsHuman,
+// which also counts the findings the user has just answered. A run over several changes is filed under one change name only.
+const CHECKPOINT_RUNS = 3
+const UNSETTLED = ['escalated', 'open']
+function unsettledCount(history) {
+  const last = new Map()
+  for (const h of history) for (const f of Array.isArray(h.findings) ? h.findings : []) if (f && typeof f.root === 'string' && f.root) last.set(f.root, f.outcome)
+  return [...last.values()].filter((o) => UNSETTLED.includes(o)).length
+}
+function checkpointOf(change, history) {
+  const name = normalizeChange(change)
+  const tokens = []
+  try {
+    const file = path.join(path.dirname(resolvePaths().history_path), 'runs.jsonl')
+    for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+      let r; try { r = JSON.parse(line) } catch { continue }
+      if (r && r.command === 'spec-dual' && r.change === name) tokens.push(typeof r.tokens === 'number' ? r.tokens : null)
+    }
+  } catch { /* no runs.jsonl: nothing recorded for this change */ }
+  const unsettled = unsettledCount(history)
+  const prompt = tokens.length >= CHECKPOINT_RUNS && unsettled > 0
+  const known = tokens.filter((t) => t !== null).sort((a, b) => a - b)
+  const median = known.length ? known[Math.floor(known.length / 2)] : null
+  const message = !prompt ? null
+    : `${tokens.length} runs are recorded for ${name} and ${unsettled} finding${unsettled === 1 ? ' is' : 's are'} still unsettled` +
+      (median === null ? '' : `; a run on it has cost about ${median} tokens`) +
+      '. Say so before proposing another run and ask whether to run again, narrow the change, or accept the rest: this is a prompt, not a block. ' +
+      'Runs over several changes together are counted under one change only, so they count once.'
+  return { runs_on_change: tokens.length, threshold: CHECKPOINT_RUNS, unsettled, tokens, prompt, message }
+}
 const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')
 
 function parseArgs(argv) {
@@ -110,6 +144,7 @@ function finish(o, input) {
       out.questions_logged = asked.length
     } catch (e) { out.questionsError = firstLine(e.message) || 'questions.jsonl could not be written'; failed = true }
   }
+  try { out.checkpoint = checkpointOf(o.change, applied.history) } catch (e) { out.checkpoint = null; out.warnings.push(`checkpoint could not be computed: ${firstLine(e.message)}`) }
   return { out, failed }
 }
 
