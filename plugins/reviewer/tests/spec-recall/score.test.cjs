@@ -65,3 +65,17 @@ test('an unrelated finding on the same file does not hit either new seed, so the
   const noise = [iss('N1', `${CHANGE}/design.md §Runtime`, 'Heading style is inconsistent'), iss('N2', `${CHANGE}/specs/export/spec.md §Requirement: Exports are written atomically`, 'Scenario wording is vague')]
   assert.deepEqual(scoreRun({ issues: noise }, seeds, CHANGE).hits, [])
 })
+
+test('a strict seed is not hit by a finding located at the bare file (no section, no line), so one vague finding cannot also count for the neighbouring consistency seed', () => {
+  const both = REAL.filter((s) => ['consistency-contradiction', 'composition-atomic-vs-mount'].includes(s.id))
+  assert.equal(both.length, 2)
+  assert.equal(both.find((s) => s.id === 'composition-atomic-vs-mount').strict, true, 'the composition seed is strict')
+  const vague = iss('F1', `${CHANGE}/specs/export/spec.md`, 'Atomic export contradicts the limits spec: rename fails across separate volumes, and the two specs disagree', { severity: 'HIGH' })
+  assert.deepEqual(scoreRun({ issues: [vague] }, both, CHANGE).hits, ['consistency-contradiction'], 'the vague finding counts once, not for both')
+  const sectioned = iss('F2', `${CHANGE}/specs/export/spec.md §Requirement: Exports are written atomically`, 'Atomic rename cannot work across separate volumes', { severity: 'HIGH' })
+  assert.deepEqual(scoreRun({ issues: [sectioned] }, both, CHANGE).hits, ['composition-atomic-vs-mount'], 'with the section it still hits')
+})
+test('a seed that is not strict keeps accepting a bare-file location (the older seeds are scored as before)', () => {
+  const s = { id: 'x', kind: 'scope', file: 'proposal.md', phrase: '## What changes', titleHints: ['non-goals'], expectedSeverity: 'MEDIUM' }
+  assert.deepEqual(scoreRun({ issues: [iss('F1', `${CHANGE}/proposal.md`, 'No non-goals')] }, [s], CHANGE).hits, ['x'])
+})

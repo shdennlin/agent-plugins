@@ -2,7 +2,7 @@
 // Scores one /reviewer:spec merged.json against seeds.json. A seed hits when an issue sits in the seed's
 // file (the change prefix stripped), one of its titleHints matches the issue's text, and the issue is at
 // the seed: its location names the seed's section or line, or its pattern/title contains the seed's phrase,
-// or the location has no detail at all. Verification fields mirror tests/recall/score.cjs.
+// or the location has no detail at all (not for a seed marked `strict`, which would otherwise share one vague finding with its neighbour). Verification fields mirror tests/recall/score.cjs.
 const ORDER = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']
 
 function splitLocation(loc, change) {
@@ -27,7 +27,7 @@ function atSeed(seed, issue, change) {
     if (seed.section && section && section.toLowerCase().includes(seed.section.toLowerCase())) return true
     if (seed.line && line === seed.line) return true
     if (phraseIn) return true
-    if (!section && line === null) return true
+    if (!section && line === null && !seed.strict) return true   // a strict seed needs the section, the line or the phrase
   }
   return false
 }

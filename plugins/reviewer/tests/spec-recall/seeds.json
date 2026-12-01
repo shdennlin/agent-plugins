@@ -113,6 +113,7 @@
       "separate (mount|volume)",
       "rename"
     ],
-    "expectedSeverity": "HIGH"
+    "expectedSeverity": "HIGH",
+    "strict": true
   }
 ]
