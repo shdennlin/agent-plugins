@@ -188,9 +188,39 @@ An `overrode` needs a `note`, one line of at most 200 characters: the user's own
 ]
 ```
 
+Record every question you ask, as a second list next to the answers: it is the only record of what the user saw and picked, and it is what lets a rate be counted per question instead of per history row (one question often settles several rows). Give each question an id (`Q1`, `Q2` and so on, unique in this run) and record `{ id, header, question, options: [{ label, description }], chosen, typed, ids }`:
+- `question`, `header` and every option's `label` and `description` are copied verbatim from what you sent to AskUserQuestion, not summarised, and the fixed `我判斷不了,照你的推薦` option is one of the options.
+- `chosen` is the label the tool returned for the user's pick, copied exactly. When the user used Other, `chosen` is their own words and you add `typed: true`; a paraphrased label is rejected.
+- `ids` lists every `needsHuman` id this question covered (a question that grouped several findings lists all of them).
+- Asking again about the same finding is a new question with a new id: do not overwrite the first. The last answer for that id still wins in `answers`. A question is only a record; it never changes an answer.
+
+```json
+[
+  { "id": "Q1", "header": "R1-4", "question": "R1-4: the rollback has no owner. Who owns it?", "options": [
+    { "label": "Platform team (Recommended)", "description": "Name the platform team in tasks.md. It costs one line." },
+    { "label": "Release manager", "description": "Name the release manager. That role is not defined yet." },
+    { "label": "我判斷不了,照你的推薦", "description": "交給你決定。" } ], "chosen": "Platform team (Recommended)", "ids": ["R1-4"] },
+  { "id": "Q2", "header": "R1-7", "question": "R1-7: how do we bound the payload?", "options": [
+    { "label": "Per-field caps (Recommended)", "description": "Cap each field. It needs a cap for every new field." },
+    { "label": "Drop the field", "description": "Remove it. Callers lose the detail." },
+    { "label": "我判斷不了,照你的推薦", "description": "交給你決定。" } ], "chosen": "a total bound is cheaper than per-field caps", "typed": true, "ids": ["R1-7"] },
+  { "id": "Q3", "header": "R1-9", "question": "R1-9: the values are already in the raw log. Keep them here too?", "options": [
+    { "label": "Accept as is (Recommended)", "description": "Leave it. The duplicate costs a few bytes." },
+    { "label": "Remove them", "description": "Delete the copy. Reports lose the inline values." },
+    { "label": "我判斷不了,照你的推薦", "description": "交給你決定。" } ], "chosen": "Accept as is (Recommended)", "ids": ["R1-9"] },
+  { "id": "Q4", "header": "R1-10", "question": "R1-10: which index does the lookup use?", "options": [
+    { "label": "Composite index (Recommended)", "description": "Index (change, root). It costs one migration." },
+    { "label": "Scan the table", "description": "No change. It slows down as the table grows." },
+    { "label": "我判斷不了,照你的推薦", "description": "交給你決定。" } ], "chosen": "我判斷不了,照你的推薦", "ids": ["R1-10"] },
+  { "id": "Q5", "header": "gate", "question": "The validate gate failed on frontmatter. Fix it now?", "options": [
+    { "label": "Fix now", "description": "Edit the frontmatter. It costs a minute." },
+    { "label": "Not now", "description": "Leave it for the next run. The gate stays red." } ], "chosen": "Not now", "ids": ["gate:validate: invalid frontmatter"] }
+]
+```
+
 If changes were made, offer to re-run `/reviewer:spec-dual` to confirm.
 
-Retain `history` and `answers` for Step 6. When nothing was in `needsHuman`, `answers` is `[]`.
+Retain `history`, `answers` and `questions` for Step 6. When nothing was in `needsHuman`, `answers` and `questions` are `[]`.
 
 ### Step 6: Log findings history (best-effort)
 
@@ -207,7 +237,7 @@ The workflow stamps `escalated` on a finding before it can ask anyone, and the l
 answers must be applied BEFORE folding and logging. Without this step the answer given at Step 5 never reaches the log.
 
 Do all of it in ONE Bash call. The Bash tool keeps no shell variable from one call to the next, so nothing here is split across calls.
-`finish-spec-dual.cjs` takes one JSON object, `{ "history": <the Workflow's history>, "answers": <the answers from Step 5>, "result": <the Workflow result without its history:
+`finish-spec-dual.cjs` takes one JSON object, `{ "history": <the Workflow's history>, "answers": <the answers from Step 5>, "questions": <the questions from Step 5>, "result": <the Workflow result without its history:
 { "ready", "enginesClean", "reason", "rounds", "fixRounds", "needsHuman" (a count) }> }`, and runs, in this order:
 
 1. `apply-answers.cjs` settles every `escalated` or `open` row of an answered root, in every round (a re-reported issue leaves one row per round): `fix` becomes `fixed`,
@@ -217,6 +247,9 @@ Do all of it in ONE Bash call. The Bash tool keeps no shell variable from one ca
 3. `log-findings.cjs` logs each round with its `round` and the run id. A round that fails does not stop the others.
 4. `record-run.cjs` appends one row to `runs.jsonl`, next to `history.jsonl`: the rounds, whether it was ready, why it stopped, how many answers of each kind, which engines
    were down, and the tokens, duration and agents the runtime recorded for this run id.
+5. `questions.jsonl`, next to the other two, gets one row per valid question from Step 5 (`v`, `ts`, `run_id`, `change`, then `id`, `header`, `question`, `options`, `chosen`, `typed` when the user used their own words,
+   `ids`, and `settled_rows`, how many history rows the answers to that question settled). It is written last, so a failed round or run record cannot lose it, and no file is made when no question is valid. A malformed question
+   (a `chosen` that is none of the option labels without `typed: true`, no `ids`, a repeated id) is rejected on its own: the other questions, every answer and every history row are unaffected. `warnings` also says when an answer the user gave is covered by no question, and when a question names an id nobody answered.
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/finish-spec-dual.cjs" --change "<change>" --run-id "<the Workflow's runId, e.g. wf_8d18b064-e5c>" <<'SPEC_DUAL_JSON'
@@ -227,8 +260,8 @@ SPEC_DUAL_JSON
 The run id is the `runId` in the Workflow tool's result (it starts with `wf_`). It ties the history rows, the `runs.jsonl` row and the runtime's own record of the run
 together, and it differs on every re-run of the same change. If the result shows no `runId`, pass `--run-id ""` and the script makes one, and says in `warnings` that tokens, duration and agents are then left null. A `--change` that contains whitespace is refused (exit 1, nothing written): when you call this for several changes in a loop, pass each change and run id as its own quoted argument, because zsh does not split an unquoted variable.
 
-It prints one JSON line, `{ run_id, settled, unmatched, rejected, rounds, recorded, warnings }`. Report in one line how many rows the user's answers settled and the
-`run_id`; name any `unmatched` ids, any failed round, every entry of `rejected` (its `id` and `reason`, such as a missing `decided_by`), and any other `warnings` (for example that the runtime record was not found). For a rejected answer, tell the user which one and why: its row stays `escalated`, and the answer was not recorded; do not re-run Step 6 to repair it, because that would log every row twice.
+It prints one JSON line, `{ run_id, settled, unmatched, rejected, questions_logged, rejected_questions, rounds, recorded, warnings }` (plus `questionsError` when `questions.jsonl` could not be written). Report in one line how many rows the user's answers settled and the
+`run_id`; name any `unmatched` ids, any failed round, every entry of `rejected` (its `id` and `reason`, such as a missing `decided_by`), and any other `warnings` (for example that the runtime record was not found). For a rejected answer, tell the user which one and why: its row stays `escalated`, and the answer was not recorded; do not re-run Step 6 to repair it, because that would log every row twice. For a rejected question (an entry of `rejected_questions`: its `id` and `reason`), tell the user which one and why: its record is lost although the answers it covered are not, so do not re-run Step 6 for it either. Say how many rows `questions_logged` wrote, and report `questionsError` if it is set.
 The script auto-detects the target file (`openspec/reviews/history.jsonl` in Spectra repos,
 `.claude/reviewer/history.jsonl` otherwise). Logging is best-effort: it never fails or repeats the review, but it is never silent either: the exit code is 1 when a step failed,
 so say so instead of passing over it.

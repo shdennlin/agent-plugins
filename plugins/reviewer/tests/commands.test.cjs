@@ -258,7 +258,7 @@ test('spec-dual Step 5 records each human answer as fix|accept|defer keyed by th
   const sd = read('commands/spec-dual.md')
   const s5 = sd.slice(sd.indexOf('### Step 5'), sd.indexOf('### Step 6'))
   const s6 = sd.slice(sd.indexOf('### Step 6'))
-  assert.match(s5, /answers/); assert.match(s5, /`fix`, `accept` or `defer`/); assert.match(s5, /Retain `history` and `answers` for Step 6/)
+  assert.match(s5, /answers/); assert.match(s5, /`fix`, `accept` or `defer`/); assert.match(s5, /Retain `history`, `answers` and `questions` for Step 6/)
   assert.match(s5, /gate:/, 'a gate-regression entry can be answered too; it matches no row and is only reported')
   const blocks = [...s6.matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1])
   assert.equal(blocks.length, 1, 'one Bash call: the Bash tool keeps no shell variable between calls')
@@ -321,9 +321,52 @@ test('the answer examples in spec-dual Step 5 obey the rules the script enforces
   const s5 = sd.slice(sd.indexOf('### Step 5'), sd.indexOf('### Step 6'))
   const blocks = [...s5.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1])
   assert.ok(blocks.length >= 1, 'Step 5 shows an example of the answers it records')
-  const answers = blocks.flatMap((b) => JSON.parse(b))
+  const answers = blocks.flatMap((b) => JSON.parse(b)).filter((x) => 'answer' in x)
   assert.ok(answers.length >= 4 && answers.some((a) => a.decided_by === 'assistant') && ['agreed', 'deferred', 'overrode'].every((s) => answers.some((a) => a.stance === s)), 'the example covers every stance and an assistant decision')
   for (const a of answers) assert.deepEqual(decisionProblems(a, { requireDecider: true }), [], JSON.stringify(a))
+})
+test('spec-dual Step 5 tells the assistant to record every question as asked, with its id, the label picked and the finding ids it covered', () => {
+  const sd = read('commands/spec-dual.md')
+  const s5 = sd.slice(sd.indexOf('### Step 5'), sd.indexOf('### Step 6'))
+  assert.match(s5, /Record every question you ask/, 'the instruction')
+  assert.match(s5, /give each question an id[^.]*unique in this run/i, 'each question has an id')
+  assert.match(s5, /`question` and every option[^.]*copied verbatim|copied verbatim[^.]*what you sent/i, 'the text and options are copied as shown, not summarised')
+  assert.match(s5, /`chosen`[^.]*label[^.]*copied exactly/i, 'chosen is the label exactly as returned')
+  assert.match(s5, /own words[^.]*`typed: true`/, 'free text is marked typed')
+  assert.match(s5, /`ids`[^.]*every `needsHuman` id/, 'ids lists every finding the question covered')
+  assert.match(s5, /asking again[^.]*new question[^.]*new id/i, 'a repeated question is a new row, not an overwrite')
+  assert.match(s5, /never changes an answer/, 'a question is only a record')
+})
+test('the questions example in spec-dual Step 5 is accepted by apply-answers, covers every human answer of the answers example, and its choices agree with the stances', () => {
+  const { apply } = require('../scripts/apply-answers.cjs')
+  const sd = read('commands/spec-dual.md')
+  const s5 = sd.slice(sd.indexOf('### Step 5'), sd.indexOf('### Step 6'))
+  const blocks = [...s5.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => JSON.parse(m[1])).flat()
+  const answers = blocks.filter((x) => 'answer' in x), questions = blocks.filter((x) => 'question' in x)
+  assert.ok(questions.length >= 4, 'the example shows several questions')
+  const findings = answers.filter((a) => !a.id.startsWith('gate:')).map((a) => ({ title: a.id, location: 'design.md §1', severity: 'HIGH', category: 'design', engine: 'claude', engines: ['claude'], outcome: 'escalated', root: a.id }))
+  const r = apply({ history: [{ round: 1, findings }], answers, questions })
+  assert.deepEqual(r.rejected, []); assert.deepEqual(r.rejected_questions, [])
+  assert.equal(r.questions.length, questions.length)
+  assert.ok(!r.warnings.some((w) => /no question records it|which no answer settled/.test(w)), JSON.stringify(r.warnings))
+  const FIXED = /^(我判斷不了|I can't judge this)/
+  for (const q of questions) {
+    const recommended = q.options.some((o) => /\(Recommended\)$/.test(o.label))
+    for (const id of q.ids) {
+      const a = answers.find((x) => x.id === id)
+      if (!recommended) { assert.equal(a.stance, undefined, `${q.id} marked no recommendation, so ${id} carries no stance`); continue }
+      const picked = q.typed ? 'overrode' : /\(Recommended\)$/.test(q.chosen) ? 'agreed' : FIXED.test(q.chosen) ? 'deferred' : 'overrode'
+      assert.equal(a.stance, picked, `${q.id} chose ${JSON.stringify(q.chosen)} but ${id} says ${a.stance}`)
+    }
+  }
+})
+test('spec-dual Step 6 names questions in its payload, the questions.jsonl step and the output fields to report', () => {
+  const sd = read('commands/spec-dual.md')
+  const s6 = sd.slice(sd.indexOf('### Step 6'))
+  assert.match(s6, /"questions": <the questions from Step 5>/, 'the payload carries the questions')
+  assert.match(s6, /`questions\.jsonl`/, 'the fifth step names the file')
+  assert.match(s6, /`questions_logged`/); assert.match(s6, /`rejected_questions`/); assert.match(s6, /`questionsError`/)
+  assert.match(s6, /rejected question[^.]*record[^.]*(lost|not recorded)[^.]*do not re-run Step 6/i, 'a rejected question is told to the user, and Step 6 is not re-run')
 })
 test('replaying the Step 6 command, alone in a fresh shell, logs the answered finding as accepted under one run id and records the run with its runtime cost', () => {
   const { spawnSync } = require('child_process')
