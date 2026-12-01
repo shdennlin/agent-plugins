@@ -62,6 +62,23 @@ test('a blank or missing run id is replaced by a generated one that is the same 
   assert.deepEqual(lines(runs).map((x) => x.run_id), [a.run_id, b.run_id])
 })
 
+test('a --change with whitespace in it is refused before anything is written: it is the sign of a shell variable that was not split', () => {
+  // real case: a zsh loop left "openspec/changes/01-x wf_601f…" in one argument and the run id empty; 394 rows were filed under four wrong change keys
+  const { dir, history, runs } = repo()
+  const r = run(['--change', 'openspec/changes/01-x wf_601f596e-6b8', '--run-id', ''], payload(), dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(r.status, 1, r.stdout)
+  assert.match(r.stderr, /--change.*whitespace/)
+  assert.ok(r.stderr.includes('openspec/changes/01-x wf_601f596e-6b8'), 'the stderr names the value it refused')
+  assert.equal(fs.existsSync(history), false, 'no history row written')
+  assert.equal(fs.existsSync(runs), false, 'no run recorded')
+})
+
+test('a change id with no whitespace, including a trailing slash, is still accepted', () => {
+  const { dir } = repo()
+  const r = run(['--change', 'openspec/changes/01-x/', '--run-id', 'wf_ok'], payload(), dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(r.status, 0, r.stderr)
+})
+
 test('a round that cannot be logged is reported and the other rounds still are; the run is still recorded; the exit code says something failed', () => {
   const { dir, history, runs } = repo()
   const p = payload()

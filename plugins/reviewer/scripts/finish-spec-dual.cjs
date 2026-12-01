@@ -34,6 +34,9 @@ function parseArgs(argv) {
     else throw new Error(`unknown argument: ${argv[i]}`)
   }
   if (!o.change || !String(o.change).trim()) throw new Error('--change is required')
+  // A change id is a path such as openspec/changes/<name>. Whitespace inside it means a shell variable was not split (zsh does not
+  // split an unquoted $var), so refuse now: every row and the run record would be filed under a key that is not the change.
+  if (/\s/.test(String(o.change).trim())) throw new Error(`--change must not contain whitespace (got ${JSON.stringify(o.change)}): pass the change path alone; the run id goes in --run-id`)
   return o
 }
 
