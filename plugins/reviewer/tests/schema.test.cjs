@@ -51,7 +51,7 @@ test('empty title, location, category or recommendation is rejected', () => {
 test('run_dir with a .. segment is rejected', () => { const r = good(); r.run_dir = '/tmp/x/.claude/reviewer/runs/../../etc'; assert.match(validateReport(r, FILES).join('\n'), /run_dir: must not contain a \.\. segment/) })
 
 // --- history row schema v3 (refactor batches B + F)
-const { HISTORY_ROW, ENGINES, validateHistoryRow, normalizeChange, DECIDERS, STANCES, decisionProblems } = require('../mcp/schema.cjs')
+const { HISTORY_ROW, ENGINES, validateHistoryRow, normalizeChange, DECIDERS, STANCES, decisionProblems, DISPOSITIONS } = require('../mcp/schema.cjs')
 const goodRow = () => ({ v: 3, ts: '2026-10-24T00:00:00Z', change: 'openspec/changes/x', source: 'result', round: 1, run_id: 'r1',
   engine: 'claude', engines: ['claude'], severity: 'HIGH', category: 'correctness', title: 't', location: 'a.py:f', locations: [{ path: 'a.py', symbol: 'f' }], pattern: 'int(', outcome: 'open' })
 test('a complete v3 row validates', () => assert.deepEqual(validateHistoryRow(goodRow()), []))
@@ -236,4 +236,14 @@ test('roots is an optional non-empty list of non-empty strings; a row without it
   assert.deepEqual(validateHistoryRow(row({ roots: ['R1-4'] })), [])
   assert.deepEqual(validateHistoryRow(row({ roots: ['R1-4', 'R1-7'] })), [])
   for (const bad of ['R1-4', [], [''], ['R1-4', 7], [null]]) assert.match(validateHistoryRow(row({ roots: bad })).join('\n'), /roots/, JSON.stringify(bad))
+})
+
+// --- disposition: what the fixer (or the gate, or the stale tracker) judged about a finding, kept after the human decides so "bogus, then dismissed?" can be counted
+test('disposition is optional, one of the workflow\'s seven, allowed on any outcome; a row without it stays valid', () => {
+  assert.deepEqual(DISPOSITIONS, ['out-of-scope', 'contradicts-spec', 'new-mechanism', 'bogus', 'already-escalated', 'gate-regression', 'stale'])
+  assert.ok(!HISTORY_ROW.required.includes('disposition'))
+  const row = (extra) => ({ v: 3, ts: 't', change: 'c', source: 'spec-dual', round: 1, run_id: 'r', engine: 'claude', engines: ['claude'], severity: 'HIGH', category: 'design', title: 't', location: 'a.md', locations: [{ path: 'a.md' }], pattern: 'p', outcome: 'escalated', ...extra })
+  assert.deepEqual(validateHistoryRow(row({})), [])
+  for (const d of DISPOSITIONS) for (const outcome of ['escalated', 'fixed', 'dismissed', 'accepted']) assert.deepEqual(validateHistoryRow(row({ disposition: d, outcome, ...(outcome === 'escalated' ? {} : {}) })), [], `${d}/${outcome}`)
+  for (const bad of ['maybe', '', 7, null]) assert.match(validateHistoryRow(row({ disposition: bad })).join('\n'), /disposition/, JSON.stringify(bad))
 })

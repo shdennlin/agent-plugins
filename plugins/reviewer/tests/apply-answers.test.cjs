@@ -393,3 +393,9 @@ test('a call that is not a positive whole number rejects that question alone', (
     assert.equal(o.settled, 2, 'the answer still settles')
   }
 })
+
+test('settling a row keeps the fixer\'s disposition on it: the answer adds a decision, it does not erase what the fixer judged', () => {
+  const h = history(); h[0].findings[0].disposition = 'bogus'; h[1].findings[0].disposition = 'bogus'
+  const o = out(run({ history: h, answers: [A('R1-1', 'dismiss', { stance: 'agreed' })] }))
+  for (const f of [o.history[0].findings[0], o.history[1].findings[0]]) assert.deepEqual([f.outcome, f.disposition, f.decided_by], ['dismissed', 'bogus', 'human'])
+})

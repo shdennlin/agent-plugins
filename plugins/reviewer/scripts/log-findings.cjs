@@ -110,6 +110,12 @@ function rootsOf(row) {
   return { roots: list.every((x) => typeof x === 'string') ? [...new Set(list.map((x) => x.trim()))].sort() : list }
 }
 
+// The fixer's disposition for a finding that was escalated: kept as given so a wrong value reaches validation and is named; null or
+// missing writes no key.
+function dispositionOf(row) {
+  return row.disposition !== undefined && row.disposition !== null ? { disposition: row.disposition } : {}
+}
+
 // Complete one partial row into a v3 row (normalization only; validation happens afterwards).
 function completeRow(r, o, ts) {
   const row = r && typeof r === 'object' && !Array.isArray(r) ? r : {}
@@ -129,6 +135,7 @@ function completeRow(r, o, ts) {
     ...noteOf(row),
     ...decisionOf(row),
     ...rootsOf(row),
+    ...dispositionOf(row),
   }
 }
 

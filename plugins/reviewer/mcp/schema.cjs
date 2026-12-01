@@ -226,6 +226,9 @@ const DECIDERS = ['human', 'assistant']
 // nothing about the advice, and the row is not an independent human judgement. `overrode`: they chose something else.
 const STANCES = ['agreed', 'deferred', 'overrode']
 const SETTLED_BY_DECISION = ['fixed', 'accepted', 'dismissed']
+// Why a finding reached the human, as the workflow stamps it on a row it escalated: the fixer's rejection reasons, a restatement of something
+// already escalated, a fix that regressed the project gate, or a finding that survived the stale threshold. Kept on the row after the human decides.
+const DISPOSITIONS = ['out-of-scope', 'contradicts-spec', 'new-mechanism', 'bogus', 'already-escalated', 'gate-regression', 'stale']
 // One rule for an answer (apply-answers: requireDecider, and its types are checked here) and for a stored row (validateHistoryRow:
 // checkShape has already checked the types, so shape is false and a wrong value is reported once). Every message names its field.
 // `accepting`: this decision accepts a real issue (an `accept` answer, or an `accepted` row). `accepted` means "a real issue the human
@@ -271,6 +274,7 @@ const HISTORY_ROW = {
     note: { type: 'string', maxLength: 200 },          // optional one-line reason for a decision (required when a human overrides the recommendation)
     decided_by: { type: 'string', enum: DECIDERS },    // who chose the outcome; only on a row an answer settled
     stance: { type: 'string', enum: STANCES },         // human decisions only: agreed, deferred (could not judge) or overrode the recommendation
+    disposition: { type: 'string', enum: DISPOSITIONS },   // the fixer's / gate's / stale tracker's judgement on a finding that was escalated; stays after the human decides
     roots: { type: 'array', items: nonEmpty, minItems: 1 },   // the workflow's finding ids this row stands for (several when engines' findings were folded): the join key to a question's `ids`
   },
   required: ['v', 'ts', 'change', 'source', 'round', 'run_id', 'engine', 'engines', 'severity', 'category', 'title', 'location', 'locations', 'pattern', 'outcome'],
@@ -333,4 +337,4 @@ function validateVerify(report, mergedIds) {
   return out
 }
 
-module.exports = { REPORT_SCHEMA, SEVERITIES, validateReport, normalizePath, HISTORY_ROW, HISTORY_LOCATION, OUTCOMES, DECIDERS, STANCES, decisionProblems, ENGINES, validateHistoryRow, normalizeChange, VERIFY_SCHEMA, VERIFY_STATUSES, validateVerify }
+module.exports = { REPORT_SCHEMA, SEVERITIES, validateReport, normalizePath, HISTORY_ROW, HISTORY_LOCATION, OUTCOMES, DECIDERS, STANCES, DISPOSITIONS, decisionProblems, ENGINES, validateHistoryRow, normalizeChange, VERIFY_SCHEMA, VERIFY_STATUSES, validateVerify }

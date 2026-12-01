@@ -416,6 +416,14 @@ test('the answer shape line of spec-dual Step 5 lists every answer kind, dismiss
   const s5 = read('commands/spec-dual.md').slice(read('commands/spec-dual.md').indexOf('### Step 5'), read('commands/spec-dual.md').indexOf('### Step 6'))
   assert.match(s5, /"answer": <fix \| accept \| defer \| dismiss>/)
 })
+test('spec-dual Step 6 says an escalated row keeps the fixer\'s disposition, also after the user decides, and when a folded row keeps it', () => {
+  const sd = read('commands/spec-dual.md')
+  const s6 = sd.slice(sd.indexOf('### Step 6'))
+  assert.match(s6, /`disposition`[^.]*stamped by the Workflow/, 'the Workflow stamps it; the assistant does not write it')
+  for (const d of ['out-of-scope', 'contradicts-spec', 'new-mechanism', 'bogus', 'already-escalated', 'gate-regression', 'stale']) assert.ok(s6.includes('`' + d + '`'), `${d} is named`)
+  assert.match(s6, /kept after the user (decides|settles)/, 'it survives the answer, so bogus-then-dismissed can be counted')
+  assert.match(s6, /a folded row keeps it only when its members agree/, 'the conflict rule')
+})
 test('spec-dual Step 6 names questions in its payload, the questions.jsonl step and the output fields to report', () => {
   const sd = read('commands/spec-dual.md')
   const s6 = sd.slice(sd.indexOf('### Step 6'))

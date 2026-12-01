@@ -165,3 +165,23 @@ test('one member keeps its root as a one-item list; members with no root give no
   assert.ok(!('roots' in by('design.md:30')) && !('root' in by('design.md:30')))
   assert.deepEqual(by('tasks.md:2').roots, ['R2-1', 'R2-2', 'R2-3'])
 })
+
+// --- disposition: one distinct value among the members is the row's; members that disagree leave the row with none (the same rule as a conflicting decision)
+const DSP = (a, b) => foldFindings([
+  F('Rollback owner is not named', 'design.md:30', 'HIGH', 'claude', { outcome: 'escalated', ...(a ? { disposition: a } : {}) }),
+  F('Rollback owner is not named', 'design.md:30', 'HIGH', 'codex', { outcome: 'escalated', ...(b ? { disposition: b } : {}) }),
+]).findings[0]
+test('members with the same disposition fold into a row that keeps it; one member with one is enough; none gives no key', () => {
+  assert.equal(DSP('bogus', 'bogus').disposition, 'bogus')
+  assert.equal(DSP('stale', undefined).disposition, 'stale')
+  assert.equal(DSP(undefined, 'out-of-scope').disposition, 'out-of-scope')
+  assert.ok(!('disposition' in DSP(undefined, undefined)))
+})
+test('members whose dispositions differ leave the row with no disposition, whichever member is first', () => {
+  assert.ok(!('disposition' in DSP('bogus', 'stale')))
+  assert.ok(!('disposition' in DSP('stale', 'bogus')))
+})
+test('a disposition survives on a row the human has settled (fixed, dismissed, accepted): it says what the fixer judged, not where the row is now', () => {
+  const [f] = foldFindings([F('Rollback owner is not named', 'design.md:30', 'HIGH', 'claude', { outcome: 'dismissed', disposition: 'bogus', decided_by: 'human', stance: 'agreed' })]).findings
+  assert.deepEqual([f.outcome, f.disposition], ['dismissed', 'bogus'])
+})

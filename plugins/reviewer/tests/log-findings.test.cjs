@@ -230,3 +230,18 @@ test('a wrong roots value makes the batch invalid and names the field', () => {
   assert.equal(blank.status, 0, 'a blank id is no id: ignored like a blank root')
   assert.ok(!('roots' in rows(history)[0]))
 })
+
+// --- disposition: the fixer's judgement on a finding, written on the row as given
+test('disposition goes into the row as given; null or missing writes no key; a value outside the vocabulary rejects the batch and names the field', () => {
+  const { dir, history } = repo()
+  const r = run(CJS, ['--change', 'x', '--source', 'spec-dual', '--round', '1', '--run-id', 'r1'], JSON.stringify([
+    good({ title: 'A', outcome: 'escalated', disposition: 'bogus' }), good({ title: 'B', outcome: 'fixed', disposition: 'out-of-scope' }),
+    good({ title: 'C' }), good({ title: 'D', disposition: null }),
+  ]), dir)
+  assert.equal(r.status, 0, r.stderr)
+  const rs = rows(history)
+  assert.deepEqual([rs[0].disposition, rs[1].disposition], ['bogus', 'out-of-scope'])
+  assert.ok(!('disposition' in rs[2]) && !('disposition' in rs[3]))
+  const bad = run(CJS, ['--change', 'y', '--source', 'spec-dual', '--round', '1'], JSON.stringify([good({ disposition: 'maybe' })]), dir)
+  assert.notEqual(bad.status, 0); assert.match(bad.stderr, /disposition/)
+})

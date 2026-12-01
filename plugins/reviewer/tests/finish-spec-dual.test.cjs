@@ -284,3 +284,13 @@ test('the history rows carry the workflow\'s finding id as roots, so a question\
   assert.ok(owner.every((x) => JSON.stringify(x.roots) === '["R1-1"]' && !('root' in x)), JSON.stringify(owner.map((x) => x.roots)))
   assert.deepEqual(rows.find((x) => /Typo/.test(x.title)).roots, ['R1-2'])
 })
+
+test('a finding the fixer called bogus and the user dismissed is logged as dismissed with disposition bogus: the pair the outer loop counts', () => {
+  const { dir, history } = repo()
+  const p = payload({ answers: [{ id: 'R1-1', answer: 'dismiss', decided_by: 'human', stance: 'overrode', note: 'chose: not real' }] })
+  for (const h of p.history) for (const f of h.findings) if (f.root === 'R1-1') f.disposition = 'bogus'
+  const r = run(['--change', 'x', '--run-id', 'wf_bogus'], p, dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(r.status, 0, r.stderr)
+  const owner = lines(history).filter((x) => /rollback owner/i.test(x.title))
+  assert.ok(owner.length === 2 && owner.every((x) => x.outcome === 'dismissed' && x.disposition === 'bogus' && x.decided_by === 'human'), JSON.stringify(owner))
+})

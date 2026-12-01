@@ -372,7 +372,9 @@ const engineTag = (cat, f) => {
 // history v3: every row carries an outcome — open until the fixer applies it (fixed), the human gets it
 // (escalated), or the loop ends with it still open (residual). Rows stay index-aligned with cat.all.
 const historyFinding = (cat, f) => ({ title: f.title, location: f.location, severity: f.severity, category: f.category || '', ...(typeof f.pattern === 'string' && f.pattern ? { pattern: f.pattern } : {}), ...engineTag(cat, f), root: f.root, outcome: 'open' })
-const markOutcome = (row, cat, f, outcome) => { const i = cat.all.indexOf(f); if (i !== -1 && row.findings[i]) row.findings[i].outcome = outcome }
+// An escalated row also says why it is in the human's hands (the same disposition its needsHuman entry carries), so the log can pair
+// what the fixer judged with what the human then did. A row that is not escalated carries none.
+const markOutcome = (row, cat, f, outcome) => { const i = cat.all.indexOf(f); if (i !== -1 && row.findings[i]) { row.findings[i].outcome = outcome; if (outcome === 'escalated' && dispositionOf.has(f.root)) row.findings[i].disposition = dispositionOf.get(f.root) } }
 const markFixResult = (row, cat, ordered, fixResult) => {
   if (!fixResult || fixResult.down || fixResult.suspect) return
   for (const a of fixResult.applied || []) { const f = ordered[Number(a.index) - 1]; if (f) markOutcome(row, cat, f, 'fixed') }
@@ -474,6 +476,7 @@ function escalateRejected(fixResult, ordered, cat) {
     if (!f) { log(`fixer rejected index ${rej.index} which is out of range — ignored`); continue }
     if (escalated.has(f.root)) continue
     escalated.add(f.root)
+    dispositionOf.set(f.root, rej.disposition)
     // A restatement of something already in the human's hands: silence this root so the stale
     // tracker stops counting it, but do NOT add a second copy to needsHuman.
     if (rej.disposition === 'already-escalated') { setStatus(f.root, 'rejected:already-escalated', rej.reason || ''); continue }
@@ -503,6 +506,7 @@ function escalateRejected(fixResult, ordered, cat) {
       if (!f) continue
       if (escalated.has(f.root)) continue
       escalated.add(f.root)
+      dispositionOf.set(f.root, 'gate-regression')
       const reason = b.detail || g.detail || 'fix regressed the project gate'
       setStatus(f.root, 'gate-regression', reason)
       needsHuman.push({ id: f.root, severity: f.severity, title: f.title, location: f.location, rationale: f.rationale || '',
@@ -518,6 +522,7 @@ const history = []
 const survival = new Map()    // root id -> consecutive rounds the blocker chain has persisted
 const escalated = new Set()   // root ids already moved to needsHuman (don't re-fix or re-escalate)
 const needsHuman = []         // findings the fixer can't resolve -> returned for human judgement
+const dispositionOf = new Map()   // root id -> the disposition it was escalated with (read by markOutcome)
 let round = 1, cleared = null
 let fixRounds = 0             // fix passes actually run (the loop may exit before fixing)
 let fixerDownRounds = 0       // fix passes where the fixer agent died (nothing applied)
@@ -564,6 +569,7 @@ while (round <= MAX_ROUNDS + 1) {
   for (const f of stale) {
     staleRows.push(f)
     escalated.add(f.root)
+    dispositionOf.set(f.root, 'stale')
     const reason = fixRounds > 0
       ? `survived ${STALE} consecutive review rounds despite fixes`
       : `survived ${STALE} consecutive review rounds (no fix pass ran — see history.fixerDown)`

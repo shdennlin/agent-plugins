@@ -67,6 +67,10 @@ function foldFindings(findings) {
     const roots = [...new Set(g.flatMap((f) => [f.root, ...(Array.isArray(f.roots) ? f.roots : [])]).filter((x) => typeof x === 'string' && x))].sort()
     delete entry.root; delete entry.roots
     if (roots.length) entry.roots = roots
+    // the fixer's disposition: one distinct value among the members is the row's; members that disagree leave the row with none (as a conflicting decision does)
+    const dsp = [...new Set(g.map((f) => f.disposition).filter((d) => typeof d === 'string' && d))]
+    delete entry.disposition
+    if (dsp.length === 1) entry.disposition = dsp[0]
     const outcome = outcomeOf(g, worst)
     if (outcome) entry.outcome = outcome
     // decided_by, stance and note explain the outcome of the member they came from, not the worst member's

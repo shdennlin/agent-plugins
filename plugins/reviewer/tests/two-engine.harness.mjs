@@ -398,6 +398,7 @@ if (scenario === 'drift') {
   const labels = calls.map(c => c.label)
   assert(result.needsHuman.length === 1 && result.needsHuman[0].disposition === 'stale', 'reworded re-raise escalates as stale after ONE fix (got ' + JSON.stringify(result.needsHuman.map(h => h.disposition)) + ')')
   assert(!labels.includes('fix:round2'), 'stale item is not re-fixed')
+  assert(result.history.some(h => h.findings.some(f => f.outcome === 'escalated' && f.disposition === 'stale')), 'the stale finding\'s escalated history row says stale')
   assert(!hasClaudeRound(3), 'loop stops when only the stale item remains')
   assert(result.ready === false, 'still dirty -> ready:false')
   assert(result.history[1].fresh === 0, 'fresh is 0 once the only blocker is linked+stale (got ' + result.history[1].fresh + ')')
@@ -415,12 +416,26 @@ if (scenario === 'delivery') {
   const codexCall = calls.find(c => c.label === 'codex:1')
   assert(codexCall && /engineStatus/.test(codexCall.prompt), 'codex prompt tells the wrapper to report engineStatus instead of a fake finding')
 }
+// Every escalated history row carries the fixer's/gate's/stale tracker's disposition for its root, the same one the needsHuman entry has;
+// a row that is not escalated carries none. This is what lets the log say what the fixer judged and what the human then did with it.
+{
+  const disp = new Map((result.needsHuman || []).map(h => [h.id, h.disposition]))
+  let withRoot = 0
+  for (const h of result.history || []) for (const f of h.findings || []) {
+    if (f.outcome === 'escalated' && disp.has(f.root)) { withRoot++; assert(f.disposition === disp.get(f.root), `escalated row "${f.title}" carries disposition ${disp.get(f.root)} (got ${f.disposition})`) }
+    if (f.outcome !== 'escalated') assert(f.disposition === undefined, `row "${f.title}" is ${f.outcome} and carries no disposition (got ${f.disposition})`)
+  }
+  // a gate regression is escalated to the human without its history row being re-marked escalated, so only the other dispositions are expected to show up
+  if ((result.needsHuman || []).some(h => h.disposition !== 'gate-regression')) assert(withRoot > 0, 'at least one escalated history row matches a needsHuman entry (so the check above looked at something)')
+}
 if (scenario === 'reject') {
   const fixCall = calls.find(c => c.label === 'fix:round1')
   assert(fixCall && /disposition/i.test(fixCall.prompt), 'fixer prompt offers reject dispositions')
   assert(result.needsHuman.length === 1, 'rejected finding lands in needsHuman (got ' + result.needsHuman.length + ')')
   assert(result.needsHuman[0]?.disposition === 'out-of-scope', 'needsHuman carries the disposition')
   assert(result.needsHuman[0]?.title === 'Add frontend work', 'needsHuman maps index back to the right finding')
+  const rej = result.history[0].findings.find(f => f.title === 'Add frontend work')
+  assert(rej && rej.outcome === 'escalated' && rej.disposition === 'out-of-scope', 'the rejected finding\'s history row says out-of-scope (got ' + JSON.stringify(rej && [rej.outcome, rej.disposition]) + ')')
   const r2 = claudeCalls(2)[0]
   assert(r2 && r2.prompt.includes('Add frontend work'), 'round-2 review prompt lists the escalated finding so it is not re-reported')
   assert(result.enginesClean === true, 'engines clean on round 2 -> enginesClean:true')
