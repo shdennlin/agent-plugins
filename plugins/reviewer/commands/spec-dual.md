@@ -182,8 +182,10 @@ Before each AskUserQuestion call, check the questions you are about to ask: pipe
 id, question, options and the finding ids it covers>], "findings": [<{ id, rule, pattern } of those findings>] }` into
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/check-questions.cjs"`. It exits 1 and names each problem by question: `sentences` (the
 options other than the two fixed ones do not have the same number of sentences: shorten or lengthen until they do),
-`dismiss-option` or `cant-judge-option` (a fixed option is missing), `too-many-ids` (one question would settle more than 3 findings
-and they do not all break one rule or share one pattern: split it). Fix the questions and run it again; do not ask until it exits 0.
+`dismiss-option` or `cant-judge-option` (a fixed option is missing). Fix the questions and run it again; do not ask until it exits 0.
+It also warns, without blocking, on `too-many-ids` (one question would settle more than 3 findings and they do not all break one
+rule or share one pattern): split such a question when you can, and when you keep it, say in the question how many findings one
+answer settles.
 
 Record every answer as
 `{ "id": <the needsHuman id>, "answer": <fix | accept | defer | dismiss>, "decided_by": <human | assistant>, "stance": <agreed | deferred | overrode, optional>, "note": <one line, optional> }`: the id is the finding's root, which every `history` row of that issue

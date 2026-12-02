@@ -49,10 +49,13 @@ test('one question settles at most three findings, unless they all break one rul
   assert.deepEqual(names(q(good().options, four), mixed), ['too-many-ids'])
 })
 
-test('the script reads {questions, findings} on stdin, prints the problems, and exits 1 when there is any', () => {
+test('the script reads {questions, findings} on stdin, prints the problems, and exits 1 when there is any; too many findings is only a warning', () => {
   const ok = spawnSync('node', [CJS], { input: JSON.stringify({ questions: [good()] }), encoding: 'utf8' })
   assert.equal(ok.status, 0, ok.stderr)
-  assert.deepEqual(JSON.parse(ok.stdout), { ok: true, problems: [] })
+  assert.deepEqual(JSON.parse(ok.stdout), { ok: true, problems: [], warnings: [] })
+  const many = spawnSync('node', [CJS], { input: JSON.stringify({ questions: [q(good().options, ['R1-1', 'R1-2', 'R1-3', 'R1-4'])] }), encoding: 'utf8' })
+  assert.equal(many.status, 0, 'a question with many findings is not blocked')
+  assert.deepEqual(JSON.parse(many.stdout).warnings.map((w) => w.check), ['too-many-ids'])
   const bad = good(); bad.options.pop()
   const r = spawnSync('node', [CJS], { input: JSON.stringify({ questions: [good(), bad] }), encoding: 'utf8' })
   assert.equal(r.status, 1)
