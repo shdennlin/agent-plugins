@@ -619,7 +619,9 @@ while (round <= MAX_ROUNDS + 1) {
       `fresh=${fresh.length} linked=${linked} escalated=${escalated.size}` +
       (down.length ? ` | ⚠️ ENGINE DOWN: ${down.join('+')} — NOT a clean review` : ''))
   history.push({ round, counts: fmtCounts(cat.all), blockers: cat.blockers.length,
-                 findings: cat.all.map(f => historyFinding(cat, f)),
+                 // round 1 keeps the reviewer's rationale on HIGH and CRITICAL findings (at most 600 chars): Step 6 shows it when it asks the
+                 // user to label a sample real or not, since the fixer has rewritten the text by then. It is never logged to history.
+                 findings: cat.all.map(f => ({ ...historyFinding(cat, f), ...(round === 1 && ['HIGH', 'CRITICAL'].includes(f.severity) && typeof f.rationale === 'string' && f.rationale.trim() ? { rationale: f.rationale.trim().slice(0, 600) } : {}) })),
                  // intersection = findings BOTH engines reported (by key). ~0 is normal with independent
                  // engines and means every blocker is single-engine; surfaced so the consumer can weigh it.
                  intersection: cat.both.length, claudeOnly: cat.onlyClaude.length, codexOnly: cat.onlyCodex.length,

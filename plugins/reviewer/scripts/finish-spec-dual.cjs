@@ -96,6 +96,7 @@ function sampleOf(change, hist, runId) {
   return high.map((f) => ({ f, k: key(f) })).sort((a, b) => (a.k < b.k ? -1 : 1)).slice(0, LABEL_SAMPLE).map(({ f }) => ({
     change: normalizeChange(change), roots: [...new Set([f.root, ...(Array.isArray(f.roots) ? f.roots : [])].filter((x) => typeof x === 'string' && x))].sort(),
     title: f.title, location: f.location, severity: String(f.severity).toUpperCase(), category: f.category || null, ...(f.rule ? { rule_id: f.rule } : {}),
+    ...(typeof f.rationale === 'string' && f.rationale ? { rationale: f.rationale } : {}),
   }))
 }
 const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')

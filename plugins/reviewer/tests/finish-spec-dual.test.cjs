@@ -473,3 +473,12 @@ test('a finding that names no change is filed by the change folder at the start 
   assert.deepEqual(byTitle, { 'Short prefix': B, 'Full prefix': B, 'No prefix': A })
   assert.ok(out(r).warnings.some((w) => /^1 finding named no change/.test(w)), out(r).warnings.join(' | '))
 })
+
+test('the label sample carries the reviewer\'s rationale so the user can judge it; history never logs a rationale', () => {
+  const { dir, history } = repo()
+  const input = payload({ history: [{ round: 1, findings: [F('Gap', 'R1-1', 'fixed', { rationale: 'design.md never names who rolls back.' })] }], answers: [],
+    result: { ready: true, enginesClean: true, rounds: 1, fixRounds: 0, needsHuman: 0 } })
+  const o = out(run(['--change', 'openspec/changes/x', '--run-id', 'wf_why'], input, dir, { RV_PROJECTS_DIR: projects() }))
+  assert.equal(o.label_sample[0].rationale, 'design.md never names who rolls back.')
+  assert.ok(lines(history).every((x) => !('rationale' in x)))
+})

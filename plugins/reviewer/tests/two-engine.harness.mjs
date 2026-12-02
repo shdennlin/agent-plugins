@@ -538,6 +538,10 @@ if (scenario === 'rules') {
     assert(!/RULE-[A-Z]+/.test(c.prompt.replace(/- \[(proposal|specs|design|tasks)-[a-f]{6}\] RULE-[A-Z]+/g, '')), c.label + ' every rule is printed after its id')
   }
   const r1 = result.history[0].findings
+  const withWhy = r1.find(f => f.title === 'Task 1.1 check cannot fail')
+  assert(typeof withWhy.rationale === 'string' && withWhy.rationale.length > 0, 'a round-1 HIGH finding keeps its rationale for the label question')
+  assert(!('rationale' in r1.find(f => f.title === 'No non-goals')), 'a MEDIUM finding carries no rationale')
+  assert(result.history.slice(1).every(h => h.findings.every(f => !('rationale' in f))), 'later rounds carry no rationale')
   assert(r1.length === 4, 'four findings stay four rows (got ' + r1.length + ')')
   assert(r1.filter(f => f.rule === 'tasks-dddddd').length === 2 && r1.some(f => f.rule === 'proposal-aaaaaa'), 'history rows keep the rule id, a bracketed one cleaned')
   assert(!('rule' in r1.find(f => f.title === 'Task 3.1 has no target')), 'an id this run did not pass is dropped, the finding kept')
