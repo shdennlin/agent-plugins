@@ -460,3 +460,16 @@ test('the first run of a change hands back a label sample: up to 5 round-1 HIGH+
   const second = out(run(['--change', 'openspec/changes/x', '--run-id', 'wf_lab2'], input, dir, P))
   assert.deepEqual(second.label_sample, [])
 })
+
+test('a finding that names no change is filed by the change folder at the start of its location', () => {
+  const { dir, history } = repo()
+  const A = 'openspec/changes/01-a', B = 'openspec/changes/02-b'
+  const input = payload({ history: [{ round: 1, findings: [F('Short prefix', 'R1-1', 'fixed', { location: '02-b/tasks.md:4' }),
+    F('Full prefix', 'R1-2', 'fixed', { location: 'openspec/changes/02-b/design.md §1' }), F('No prefix', 'R1-3', 'fixed', { location: 'design.md §2' })] }],
+    answers: [], result: { ready: true, enginesClean: true, rounds: 1, fixRounds: 0, needsHuman: 0 } })
+  const r = run(['--change', A, '--change', B, '--run-id', 'wf_pre'], input, dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(r.status, 0, r.stderr)
+  const byTitle = Object.fromEntries(lines(history).map((x) => [x.title, x.change]))
+  assert.deepEqual(byTitle, { 'Short prefix': B, 'Full prefix': B, 'No prefix': A })
+  assert.ok(out(r).warnings.some((w) => /^1 finding named no change/.test(w)), out(r).warnings.join(' | '))
+})

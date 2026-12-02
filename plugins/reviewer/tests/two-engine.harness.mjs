@@ -178,9 +178,10 @@ const scenarios = {
   // several changes in one run: every prompt lists them and asks for `change`; history rows keep it
   multichange: {
     __change: 'openspec/changes/01-a openspec/changes/02-b',
-    'claude:1': { verdict: 'FAIL', findings: [F('C1','HIGH','Port race','design.md §Ports',{ category: 'design', change: 'openspec/changes/01-a' }),
-      F('C2','HIGH','Deploy order unclear','tasks.md:4',{ category: 'tasks', change: 'openspec/changes/02-b' })] },
-    'codex:1': { verdict: 'PASS', findings: [] }, 'fix:round1': { applied: [{ index: 1 }, { index: 2 }], rejected: [] },
+    'claude:1': { verdict: 'FAIL', findings: [F('C1','HIGH','Port race','01-a/design.md §Ports',{ category: 'design', change: 'openspec/changes/01-a' }),
+      F('C2','HIGH','Port race','02-b/design.md §Ports',{ category: 'design', change: 'openspec/changes/02-b' }),
+      F('C3','HIGH','Deploy order unclear','02-b/tasks.md:4',{ category: 'tasks', change: 'openspec/changes/02-b' })] },
+    'codex:1': { verdict: 'PASS', findings: [] }, 'fix:round1': { applied: [{ index: 1 }, { index: 2 }, { index: 3 }], rejected: [] },
     'claude:2': { verdict: 'PASS', findings: [] }, 'codex:2': { verdict: 'PASS', findings: [] },
   },
   // projectRules arrives as a YAML string -> ignored with a log line, no rules section anywhere
@@ -550,9 +551,12 @@ if (scenario === 'rules') {
   assert(['proposal','specs','design','tasks'].every(a => cx.includes('### ' + a)) && ['RULE-PROPOSAL','RULE-SPECS','RULE-DESIGN','RULE-TASKS'].every(r => cx.includes(r)), 'codex prompt carries every area under its own heading')
 }
 if (scenario === 'multichange') {
-  for (const c of calls.filter(c => /^(claude:|codex:)/.test(c.label))) assert(/## Several changes/.test(c.prompt) && c.prompt.includes('openspec/changes/01-a') && c.prompt.includes('openspec/changes/02-b') && /set each finding's `change`/i.test(c.prompt), c.label + ' prompt lists the changes and asks for change')
+  for (const c of calls.filter(c => /^(claude:|codex:)/.test(c.label))) assert(/## Several changes/.test(c.prompt) && c.prompt.includes('openspec/changes/01-a') && c.prompt.includes('openspec/changes/02-b') && /set each finding's `change`/i.test(c.prompt) && /keep the change folder at the start of `location`/i.test(c.prompt) && !/relative to that folder/.test(c.prompt), c.label + ' prompt lists the changes, asks for change and keeps the folder in location')
   const r1 = result.history[0].findings
-  assert(r1.find(f => f.title === 'Port race').change === 'openspec/changes/01-a' && r1.find(f => f.title === 'Deploy order unclear').change === 'openspec/changes/02-b', 'history rows keep the change each finding is about')
+  assert(r1.filter(f => f.title === 'Port race').length === 2, 'the same title in the same file of two changes stays two findings (got ' + r1.filter(f => f.title === 'Port race').length + ')')
+  assert(r1.find(f => f.location === '01-a/design.md §Ports').change === 'openspec/changes/01-a' && r1.find(f => f.title === 'Deploy order unclear').change === 'openspec/changes/02-b', 'history rows keep the change each finding is about')
+  const fix1 = calls.find(c => c.label === 'fix:round1')
+  assert(fix1 && fix1.prompt.includes('01-a/design.md') && fix1.prompt.includes('02-b/design.md'), 'the fixer sees which change each finding is in')
 }
 if (scenario !== 'multichange') {
   for (const c of calls.filter(c => /^(claude:|codex:)/.test(c.label))) assert(!/## Several changes/.test(c.prompt), c.label + ' a one-change review has no Several changes section')

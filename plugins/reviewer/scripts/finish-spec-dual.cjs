@@ -146,12 +146,16 @@ function finish(o, input) {
   const multi = o.changes.length > 1
   const ownerOf = new Map(o.changes.map((c) => [changeId(c), c]))
   let unrouted = 0
-  const forChange = (c) => applied.history.map((row) => ({ ...row, findings: (Array.isArray(row.findings) ? row.findings : []).filter((f) => {
-    if (!multi) return true
-    const named = f && typeof f.change === 'string' ? ownerOf.get(changeId(f.change)) : undefined
-    return (named || o.changes[0]) === c
-  }) }))
-  if (multi) for (const row of applied.history) for (const f of Array.isArray(row.findings) ? row.findings : []) if (!(f && typeof f.change === 'string' && ownerOf.has(changeId(f.change)))) unrouted++
+  // the change a finding names, else the change folder its location starts with (`02-b/design.md`, `openspec/changes/02-b/...`)
+  const ownerOfFinding = (f) => {
+    if (!f || typeof f !== 'object') return undefined
+    if (typeof f.change === 'string' && ownerOf.has(changeId(f.change))) return ownerOf.get(changeId(f.change))
+    const loc = typeof f.location === 'string' ? normalizeChange(f.location) : ''
+    for (const c of o.changes) { const n = normalizeChange(c); if (loc.startsWith(n + '/') || loc.startsWith(changeId(c) + '/')) return c }
+    return undefined
+  }
+  const forChange = (c) => applied.history.map((row) => ({ ...row, findings: (Array.isArray(row.findings) ? row.findings : []).filter((f) => !multi || (ownerOfFinding(f) || o.changes[0]) === c) }))
+  if (multi) for (const row of applied.history) for (const f of Array.isArray(row.findings) ? row.findings : []) if (!ownerOfFinding(f)) unrouted++
   if (unrouted) out.warnings.push(`${unrouted} finding${unrouted === 1 ? '' : 's'} named no change of this run, so ${unrouted === 1 ? 'it was' : 'they were'} filed under the first change, ${normalizeChange(o.changes[0])}`)
 
   const firstRun = new Map(o.changes.map((c) => [c, priorRunsOf(c) === 0]))

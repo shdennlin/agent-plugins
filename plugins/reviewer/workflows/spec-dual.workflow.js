@@ -238,7 +238,8 @@ const LOCATION_RULE =
 const CHANGES = String(CHANGE ?? '').trim().split(/\s+/).filter(Boolean)
 const CHANGES_RULE = CHANGES.length > 1
   ? `\n\n## Several changes\nThis review covers ${CHANGES.length} changes: ${CHANGES.map(c => `\`${c}\``).join(', ')}. ` +
-    'Set each finding\'s `change` to the one change folder it is about, copied exactly from that list; its `location` is relative to that folder.\n'
+    'Set each finding\'s `change` to the one change folder it is about, copied exactly from that list, and keep the change folder at the start of `location` ' +
+    '(e.g. `02-deploy-env-script/design.md §Goals`), so two changes\' files of the same name never look like one.\n'
   : ''
 const promptTail = engine =>
   (CONTEXT ? `\n\n## Codebase context\n${CONTEXT}\n` : '') +
