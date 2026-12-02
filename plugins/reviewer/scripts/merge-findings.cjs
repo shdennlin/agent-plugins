@@ -273,12 +273,13 @@ function merge(manifest, reports, diffPatch, opts = {}) {
       const key = dedupKey(issue.location, issue.title)
       const prev = byKey.get(key)
       if (!prev) {
-        byKey.set(key, { worst: issue, recs: [issue.recommendation], patterns: [issue.pattern], angles: new Set([angle]) })
+        byKey.set(key, { worst: issue, recs: [issue.recommendation], patterns: [issue.pattern], rules: [issue.rule], angles: new Set([angle]) })
         continue
       }
       prev.angles.add(angle)
       prev.recs.push(issue.recommendation)
       prev.patterns.push(issue.pattern)
+      prev.rules.push(issue.rule)
       if (sevRank(issue.severity) < sevRank(prev.worst.severity)) {
         prev.patterns.unshift(issue.pattern)
         prev.worst = issue
@@ -297,8 +298,9 @@ function merge(manifest, reports, diffPatch, opts = {}) {
   }
 
   const added = addedLinesByFile(diffPatch)
-  const issues = [...byKey.values()].map(({ worst, recs, patterns, angles: as }) => {
+  const issues = [...byKey.values()].map(({ worst, recs, patterns, rules, angles: as }) => {
     const pattern = patterns.find(hasPattern)
+    const rule = [worst.rule, ...rules].find((r) => typeof r === 'string' && r)
     const issue = {
       severity: worst.severity,
       title: worst.title,
@@ -306,6 +308,7 @@ function merge(manifest, reports, diffPatch, opts = {}) {
       locations: [worst.location],
       category: worst.category,
       ...(pattern !== undefined && { pattern }),
+      ...(rule !== undefined && { rule }),
       expected: worst.expected,
       actual: worst.actual,
       impact: worst.impact,
@@ -593,6 +596,7 @@ function main(argv) {
     engines: ['claude'],
     locations: i.locations,
     pattern: typeof i.pattern === 'string' && i.pattern.trim() ? i.pattern : null,
+    ...(typeof i.rule === 'string' && i.rule ? { rule_id: i.rule } : {}),
     ...extra,
   })
   const rows = [...merged.issues.map((i) => toRow(i)), ...arr(merged.refuted).map((i) => toRow(i, { outcome: 'dismissed' }))]

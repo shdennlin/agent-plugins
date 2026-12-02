@@ -194,3 +194,15 @@ test('single-change rows count per category for the 12 busiest categories, and t
   assert.equal(r.incident_by_category['(others)'], 3 + 2 + 1, 'cat12, cat13 and cat14 had 3, 2 and 1 rows')
   assert.equal(Object.values(r.incident_by_category).reduce((a, b) => a + b, 0), r.rows.incident)
 })
+
+test('rows naming the same rule id group together whatever their pattern or title', () => {
+  const { buildReport } = require('../scripts/history-report.cjs')
+  const row = (change, title, extra) => JSON.stringify({ change, title, category: 'tasks', severity: 'HIGH', outcome: 'open', ...extra })
+  const text = [row('a', 'Task 1 check cannot fail', { rule_id: 'tasks-3f2a1c', pattern: 'assert called' }),
+                row('b', 'Task 4 only asserts a call', { rule_id: 'tasks-3f2a1c' }),
+                row('c', 'Something else', {})].join('\n') + '\n'
+  const r = buildReport(text, { top: 40, sample: 30 })
+  assert.equal(r.groups.length, 1)
+  assert.equal(r.groups[0].changes, 2)
+  assert.equal(r.groups[0].rule_id, 'tasks-3f2a1c')
+})

@@ -169,8 +169,10 @@ const scenarios = {
   },
   // project rules reach the matching angle prompts, the groups, and the Codex prompt
   rules: {
-    'claude:1': { verdict: 'FAIL', findings: [F('C1','MEDIUM','No non-goals','proposal.md:1',{ category: 'scope' })] },
-    'codex:1': { verdict: 'PASS', findings: [] }, 'fix:round1': { applied: [{ index: 1 }], rejected: [] },
+    'claude:1': { verdict: 'FAIL', findings: [F('C1','MEDIUM','No non-goals','proposal.md:1',{ category: 'scope', rule: 'proposal-aaaaaa' }),
+      F('C2','HIGH','Task 1.1 check cannot fail','tasks.md:10',{ category: 'tasks', rule: 'tasks-dddddd' }),
+      F('C3','HIGH','Task 2.3 only asserts a call','tasks.md:40',{ category: 'tasks', rule: 'tasks-dddddd' })] },
+    'codex:1': { verdict: 'PASS', findings: [] }, 'fix:round1': { applied: [{ index: 1 }, { index: 2 }, { index: 3 }], rejected: [] },
     'claude:2': { verdict: 'PASS', findings: [] }, 'codex:2': { verdict: 'PASS', findings: [] },
   },
   // projectRules arrives as a YAML string -> ignored with a log line, no rules section anywhere
@@ -238,7 +240,8 @@ const ANGLES_ARG = ('__angles' in S)
      : S.__angles)
   : SPEC_ANGLES
 // Project rules fixture: one rule per artifact area. `__rules` (reserved key) overrides: null -> none, else verbatim.
-const DEFAULT_RULES = { proposal: ['RULE-PROPOSAL'], specs: ['RULE-SPECS'], design: ['RULE-DESIGN'], tasks: ['RULE-TASKS'] }
+const DEFAULT_RULES = { proposal: ['RULE-PROPOSAL'], specs: ['RULE-SPECS'], design: ['RULE-DESIGN'], tasks: ['RULE-TASKS'],
+  ids: { proposal: ['proposal-aaaaaa'], specs: ['specs-bbbbbb'], design: ['design-cccccc'], tasks: ['tasks-dddddd'] } }
 const RULES_ARG = ('__rules' in S) ? (S.__rules === null ? undefined : S.__rules) : DEFAULT_RULES
 globalThis.args = { change: 'openspec/changes/identity-x/', maxRounds: ['reraise','reraisecodex','fixerledger'].includes(scenario) ? 3 : 2,
   ...(ANGLES_ARG === undefined ? {} : { angles: ANGLES_ARG }),
@@ -520,7 +523,13 @@ if (scenario === 'composition') {
   assert(fix1 && /Unit A assumes Linux/.test(fix1.prompt), 'the cross-cutting finding reaches the fixer')
 }
 if (scenario === 'rules') {
-  for (const c of calls.filter(c => /^(claude:|codex:)/.test(c.label) && /## Project Rules/.test(c.prompt))) assert(/first eight words/.test(c.prompt), c.label + ' prompt tells the engine to use the rule text as pattern')
+  for (const c of calls.filter(c => /^(claude:|codex:)/.test(c.label) && /## Project Rules/.test(c.prompt))) {
+    assert(/set its `rule` to that rule's id/.test(c.prompt) && !/first eight words/.test(c.prompt), c.label + ' prompt asks for the rule id, not the rule text as pattern')
+    assert(!/RULE-[A-Z]+/.test(c.prompt.replace(/- \[(proposal|specs|design|tasks)-[a-f]{6}\] RULE-[A-Z]+/g, '')), c.label + ' every rule is printed after its id')
+  }
+  const r1 = result.history[0].findings
+  assert(r1.length === 3, 'three findings breaking rules stay three rows (got ' + r1.length + ')')
+  assert(r1.filter(f => f.rule === 'tasks-dddddd').length === 2 && r1.some(f => f.rule === 'proposal-aaaaaa'), 'history rows keep the rule id')
 
   const P = l => (calls.find(c => c.label === l) || {}).prompt || ''
   assert(/## Project Rules/.test(P('claude:scope:1')) && P('claude:scope:1').includes('RULE-PROPOSAL') && !P('claude:scope:1').includes('RULE-SPECS'), 'scope angle gets proposal rules only')

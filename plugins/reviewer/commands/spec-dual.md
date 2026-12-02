@@ -104,8 +104,9 @@ same angle labels. This is the same angle source `/reviewer:spec` uses.
 ### Step 3c: Load project rules
 Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-rules.cjs"` from the git root; it reads the rules file
 that `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-rules.cjs" --paths` names as `rules_target` (the same
-file `reviewer:init` writes) and prints `{ source, proposal, specs, design, tasks }`. Pass the
-object (minus `source`) as `args.projectRules`; omit the key when every array is empty. The
+file `reviewer:init` writes) and prints `{ source, proposal, specs, design, tasks, ids }`. Pass the
+object (minus `source`, keeping `ids`) as `args.projectRules`; omit the key when every array is empty. `ids` gives each
+rule a stable id (`tasks-3f2a1c`); the reviewers report a violated rule by it, so the log can count one rule's violations. The
 Workflow injects each area into the Claude reviewers whose angle maps to it
 (scope→proposal, completeness→specs, design→design, tasks→tasks) and all areas into the Codex
 prompt, so both engines review against the same rules `/reviewer:spec` applies.

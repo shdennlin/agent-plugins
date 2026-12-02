@@ -16,6 +16,7 @@ const ISSUE_SCHEMA = {
     location: { type: 'string', minLength: 1 },
     category: { type: 'string', minLength: 1 },
     pattern: str,
+    rule: { type: 'string', pattern: '^(proposal|specs|design|tasks)-[0-9a-f]{6}$' },   // the violated project rule's id from read-rules
     expected: str,
     actual: str,
     impact: str,
@@ -94,6 +95,9 @@ function checkShape(value, schema, path, out) {
   }
   if (schema.maxLength !== undefined && typeof value === 'string' && value.length > schema.maxLength) {
     out.push(`${path}: must be at most ${schema.maxLength} characters`)
+  }
+  if (schema.pattern !== undefined && typeof value === 'string' && !new RegExp(schema.pattern).test(value)) {
+    out.push(`${path}: must match ${schema.pattern} (got ${JSON.stringify(value)})`)
   }
   if (schema.minItems !== undefined && Array.isArray(value) && value.length < schema.minItems) {
     out.push(`${path}: must have at least ${schema.minItems} item(s)`)
@@ -275,7 +279,8 @@ const HISTORY_ROW = {
     decided_by: { type: 'string', enum: DECIDERS },    // who chose the outcome; only on a row an answer settled
     stance: { type: 'string', enum: STANCES },         // human decisions only: agreed, deferred (could not judge) or overrode the recommendation
     disposition: { type: 'string', enum: DISPOSITIONS },   // the fixer's / gate's / stale tracker's judgement on a finding that was escalated; stays after the human decides
-    roots: { type: 'array', items: nonEmpty, minItems: 1 },   // the workflow's finding ids this row stands for (several when engines' findings were folded): the join key to a question's `ids`
+    roots: { type: 'array', items: nonEmpty, minItems: 1 },
+    rule_id: { type: 'string', pattern: '^(proposal|specs|design|tasks)-[0-9a-f]{6}$' },   // the project rule this finding violates (read-rules id); rows naming one rule group together   // the workflow's finding ids this row stands for (several when engines' findings were folded): the join key to a question's `ids`
   },
   required: ['v', 'ts', 'change', 'source', 'round', 'run_id', 'engine', 'engines', 'severity', 'category', 'title', 'location', 'locations', 'pattern', 'outcome'],
   additionalProperties: false,

@@ -113,3 +113,21 @@ test('CLI --paths prints the JSON', () => {
   assert.equal(r.status, 0, r.stderr)
   const j = JSON.parse(r.stdout); assert.equal(j.rules_kind, 'openspec'); assert.equal(j.rules_exists, true); assert.equal(j.git_root, root)
 })
+
+test('every rule gets a stable id: its area plus six hex digits of its text, aligned with the area list', () => {
+  const { ruleId } = require('../scripts/read-rules.cjs')
+  const root = mk({ 'openspec/config.yaml': 'rules:\n  tasks:\n    - "State a verification target that can fail"\n    - Order tasks by dependency\n  design:\n    - D1\n' })
+  const r = readRules(root)
+  assert.equal(r.ids.tasks.length, 2); assert.equal(r.ids.design.length, 1); assert.deepEqual(r.ids.proposal, [])
+  for (const id of [...r.ids.tasks, ...r.ids.design]) assert.match(id, /^(proposal|specs|design|tasks)-[0-9a-f]{6}$/)
+  assert.equal(r.ids.tasks[0], ruleId('tasks', 'State a verification target that can fail'))
+  // spacing and case do not make a new rule; a reworded rule is a new rule
+  assert.equal(ruleId('tasks', '  state a  verification target that can FAIL '), r.ids.tasks[0])
+  assert.notEqual(ruleId('tasks', 'State a verification target that may fail'), r.ids.tasks[0])
+  assert.notEqual(ruleId('design', 'State a verification target that can fail'), r.ids.tasks[0])
+})
+
+test('no rules file: ids are empty lists', () => {
+  const r = readRules(mk({}))
+  assert.deepEqual(r.ids, { proposal: [], specs: [], design: [], tasks: [] })
+})

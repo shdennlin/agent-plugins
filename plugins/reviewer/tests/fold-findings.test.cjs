@@ -185,3 +185,14 @@ test('a disposition survives on a row the human has settled (fixed, dismissed, a
   const [f] = foldFindings([F('Rollback owner is not named', 'design.md:30', 'HIGH', 'claude', { outcome: 'dismissed', disposition: 'bogus', decided_by: 'human', stance: 'agreed' })]).findings
   assert.deepEqual([f.outcome, f.disposition], ['dismissed', 'bogus'])
 })
+
+test('a violated rule id never folds findings by itself: three tasks breaking one rule stay three rows, and a folded row keeps the id', () => {
+  const out = foldFindings([
+    F('Task 1.1 check cannot fail', 'tasks.md:10', 'HIGH', 'claude', { rule: 'tasks-3f2a1c' }),
+    F('Task 2.3 only asserts a call', 'tasks.md:40', 'HIGH', 'claude', { rule: 'tasks-3f2a1c' }),
+    F('Task 4.1 has no failing target', 'tasks.md:77', 'HIGH', 'codex', { rule: 'tasks-3f2a1c' }),
+    F('Task 1.1 check cannot fail', 'tasks.md:10', 'CRITICAL', 'codex'),   // the worst member names no rule
+  ])
+  assert.equal(out.findings.length, 3)
+  for (const f of out.findings) assert.equal(f.rule, 'tasks-3f2a1c')
+})

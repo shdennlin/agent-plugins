@@ -721,3 +721,12 @@ test('normKey ignores trailing sentence punctuation so a quoted phrase with and 
   assert.equal(normKey('Exports are CSV only.'), normKey('Exports are CSV only'))
   assert.equal(normKey('return int(s);'), normKey('return int(s)'))
 })
+
+test('a merged issue keeps the violated rule id one of its reports named', () => {
+  const reports = clone(run.reports)
+  reports[1].issues[0].rule = 'tasks-3f2a1c'   // robustness's report of src/a.py:parse
+  const m = merge(run.manifest, reports, run.diff)
+  const hit = m.issues.filter((i) => i.location === 'src/a.py:parse')
+  assert.equal(hit.length, 1)
+  assert.equal(hit[0].rule, 'tasks-3f2a1c')
+})

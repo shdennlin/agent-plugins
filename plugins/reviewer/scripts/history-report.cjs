@@ -11,7 +11,7 @@
 //   escalated  outcome `escalated`: waiting on a human, listed on their own
 //   systemic   in a group seen in 2 or more distinct changes: a candidate rule
 //   incident   in a group seen in one change only
-// A group is one pattern (merge-findings' normKey: spacing, quotes and the statement around a call do not matter); a row with
+// A group is one violated project rule (`rule_id`), else one pattern (merge-findings' normKey: spacing, quotes and the statement around a call do not matter); a row with
 // no usable pattern groups by category plus the significant words of its title (fold-findings' titleKey).
 // `--top` (default 40) caps the systemic groups listed, widest first; `dropped` says what the cap left out. The row buckets
 // still count the dropped groups. Single-change rows are summarised as a count per category and a capped sample of titles
@@ -28,6 +28,7 @@ const CATEGORIES = 12   // categories are free text (60+ distinct in one real hi
 const isStr = (v) => typeof v === 'string' && v.trim() !== ''
 
 function groupKey(r) {
+  if (typeof r.rule_id === 'string' && r.rule_id) return `r:${r.rule_id}`
   const p = typeof r.pattern === 'string' ? normKey(r.pattern) : null
   return p !== null ? `p:${p}` : `c:${String(r.category ?? '')}|${titleKey(r.title)}`
 }
@@ -55,7 +56,7 @@ function buildReport(text, opts) {
   const add = (map, r) => {
     const k = groupKey(r)
     let g = map.get(k)
-    if (!g) { g = { key: k, rows: 0, changes: new Set(), worst: r, categories: new Map() }; map.set(k, g) }
+    if (!g) { g = { key: k, rule_id: typeof r.rule_id === 'string' && r.rule_id ? r.rule_id : null, rows: 0, changes: new Set(), worst: r, categories: new Map() }; map.set(k, g) }
     g.rows++; g.changes.add(r.change)
     if (rank(r.severity) < rank(g.worst.severity)) g.worst = r
     g.categories.set(r.category, (g.categories.get(r.category) || 0) + 1)
@@ -71,6 +72,7 @@ function buildReport(text, opts) {
     title: g.worst.title, pattern: isStr(g.worst.pattern) ? g.worst.pattern : null,
     severity: SEVERITIES.includes(String(g.worst.severity).toUpperCase()) ? String(g.worst.severity).toUpperCase() : null,
     rows: g.rows, changes: g.changes.size,
+    ...(g.rule_id ? { rule_id: g.rule_id } : {}),
   })
   const all = [...groups.values()]
   const systemic = all.filter((g) => g.changes.size >= 2).sort((a, b) => b.changes.size - a.changes.size || b.rows - a.rows)

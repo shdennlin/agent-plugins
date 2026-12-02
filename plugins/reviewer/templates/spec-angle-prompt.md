@@ -32,7 +32,10 @@ Review the spec ONLY through your assigned angle. For each issue found, record:
 - **pattern** (optional): the shortest literal phrase from the spec text that identifies the defect
   (a requirement fragment, a heading, a field name), never a whole paragraph and no regex; the merge
   step treats every issue with the same `pattern` as the same defect.
-  When the issue is a violation of a project rule, `pattern` is that rule's first eight words, verbatim, so every angle that reports the same rule folds into one issue.
+  When the issue is a violation of a project rule, keep `pattern` for the phrase from the spec text (never the rule's words:
+  two places that break one rule are two issues) and set **rule** to that rule's id, the bracketed code before it in the
+  project rules above (e.g. `tasks-3f2a1c`).
+- **rule** (optional): the violated project rule's id, only when the issue is such a violation
 - **expected**: what the spec should say (what is missing or unclear)
 - **actual**: what it says now
 - **impact**: why it matters if not addressed

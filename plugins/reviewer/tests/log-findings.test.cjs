@@ -245,3 +245,14 @@ test('disposition goes into the row as given; null or missing writes no key; a v
   const bad = run(CJS, ['--change', 'y', '--source', 'spec-dual', '--round', '1'], JSON.stringify([good({ disposition: 'maybe' })]), dir)
   assert.notEqual(bad.status, 0); assert.match(bad.stderr, /disposition/)
 })
+
+test('a finding that names a violated project rule keeps it as rule_id; a malformed id is named and dropped', () => {
+  const { dir, history } = repo()
+  const r = run(CJS, ['--change', 'openspec/changes/x', '--source', 'spec-dual', '--round', '1', '--run-id', 'r1'],
+    JSON.stringify([good({ rule: 'tasks-3f2a1c' }), good({ title: 'u' }), good({ title: 'w', rule: 'not an id' })]), dir)
+  const rs = rows(history)
+  assert.equal(rs.length, 2, r.stderr)
+  assert.equal(rs[0].rule_id, 'tasks-3f2a1c')
+  assert.equal('rule_id' in rs[1], false)
+  assert.match(r.stderr, /rule_id/)
+})

@@ -112,6 +112,13 @@ function rootsOf(row) {
 
 // The fixer's disposition for a finding that was escalated: kept as given so a wrong value reaches validation and is named; null or
 // missing writes no key.
+// The violated project rule's id (read-rules.cjs), given as `rule` or `rule_id`; kept as given so a malformed id reaches validation
+// and is named; blank or missing writes no key.
+function ruleOf(row) {
+  const v = row.rule_id !== undefined && row.rule_id !== null ? row.rule_id : row.rule
+  return v !== undefined && v !== null && !(typeof v === 'string' && !v.trim()) ? { rule_id: typeof v === 'string' ? v.trim() : v } : {}
+}
+
 function dispositionOf(row) {
   return row.disposition !== undefined && row.disposition !== null ? { disposition: row.disposition } : {}
 }
@@ -136,6 +143,7 @@ function completeRow(r, o, ts) {
     ...decisionOf(row),
     ...rootsOf(row),
     ...dispositionOf(row),
+    ...ruleOf(row),
   }
 }
 

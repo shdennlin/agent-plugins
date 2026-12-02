@@ -85,6 +85,7 @@ function foldFindings(findings) {
       if (d.stance !== undefined) entry.stance = d.stance
       if (d.note !== undefined) entry.note = d.note
     }
+    if (!entry.rule) { const withR = g.find((f) => typeof f.rule === 'string' && f.rule); if (withR) entry.rule = withR.rule }
     if (!entry.pattern) { const withP = g.find((f) => typeof f.pattern === 'string' && f.pattern); if (withP) entry.pattern = withP.pattern }
     if (locations.length > 1) entry.locations = locations
     if (g.length > 1) entry.folded = g.length - 1

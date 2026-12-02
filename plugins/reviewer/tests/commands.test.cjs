@@ -552,9 +552,13 @@ test('both orchestrators verify after the merge: Step 3b, typed verifiers in bat
   assert.match(body('result.md'), /--apply-verify/)
   const r = read('README.md'); for (const st of ['confirmed', 'refuted', 'unverified']) assert.match(r, new RegExp(`\`${st}\``))
 })
-test('rule violations carry the rule text as pattern in every brief, so angles fold', () => {
-  for (const f of ['templates/spec-angle-prompt.md', 'templates/result-angle-prompt.md']) assert.match(read(f), /first eight words/, f)
-  assert.match(read('workflows/spec-dual.workflow.js'), /first eight words/)
+test('rule violations name the rule by its id, never by folding on the rule text, in every brief', () => {
+  for (const f of ['templates/spec-angle-prompt.md', 'templates/result-angle-prompt.md', 'workflows/spec-dual.workflow.js']) {
+    assert.doesNotMatch(read(f), /first eight words/, f)
+    assert.match(read(f), /two places that break one rule are two (issues|findings)/, f)
+  }
+  for (const f of ['templates/spec-angle-prompt.md', 'templates/result-angle-prompt.md']) assert.match(read(f), /\*\*rule\*\* \(optional\)/, f)
+  assert.match(read('agents/spec-orchestrator.md'), /`- \[<id>\] <rule>`/)
 })
 test('init --from-history reads dismissed rows as refuted findings and escalated rows as open decisions', () => {
   assert.match(body('init.md'), /dismissed/); assert.match(body('init.md'), /escalated/)

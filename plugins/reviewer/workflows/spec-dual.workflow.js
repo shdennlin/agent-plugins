@@ -66,7 +66,8 @@ function groupsFor(angles) {
 const categoryOf = key => (key === 'composition' ? 'cross-cutting' : key)
 
 // Harvested project rules (reviewer:init -> .claude/reviewer/rules.yaml), parsed to JSON by the skill
-// and passed as args.projectRules = { proposal?, specs?, design?, tasks? } (string[] each).
+// and passed as args.projectRules = { proposal?, specs?, design?, tasks? } (string[] each), plus optional `ids` aligned with them
+// (read-rules.cjs: `<area>-<6 hex>`); a rule with an id is printed after it, and a violation reports it as `rule`.
 // Angle -> artifact area, same table as agents/spec-orchestrator.md; other angles get no rules.
 const RULE_AREAS = ['proposal', 'specs', 'design', 'tasks']
 const RULE_AREA = { scope: 'proposal', completeness: 'specs', design: 'design', tasks: 'tasks' }
@@ -77,7 +78,12 @@ function normalizeRules(v) {
     log('spec-dual: args.projectRules ignored (expected an object of string arrays keyed by proposal/specs/design/tasks)')
     return empty
   }
-  for (const a of RULE_AREAS) empty[a] = Array.isArray(v[a]) ? v[a].filter(r => typeof r === 'string' && r.trim()).map(r => r.trim()) : []
+  const ids = v.ids && typeof v.ids === 'object' ? v.ids : {}
+  const ID = /^(proposal|specs|design|tasks)-[0-9a-f]{6}$/
+  for (const a of RULE_AREAS) {
+    const list = Array.isArray(v[a]) ? v[a] : [], idl = Array.isArray(ids[a]) ? ids[a] : []
+    empty[a] = list.map((r, i) => ({ text: typeof r === 'string' ? r.trim() : '', id: typeof idl[i] === 'string' && ID.test(idl[i]) ? idl[i] : null })).filter(r => r.text)
+  }
   return empty
 }
 const RULES = normalizeRules(A.projectRules)
@@ -85,10 +91,13 @@ const RULES = normalizeRules(A.projectRules)
 function rulesBlock(areas) {
   const present = areas.filter(a => RULES[a] && RULES[a].length)
   if (!present.length) return ''
+  const line = r => `- ${r.id ? `[${r.id}] ` : ''}${r.text}`
   const body = present.length === 1
-    ? RULES[present[0]].map(r => `- ${r}`).join('\n')
-    : present.map(a => `### ${a}\n` + RULES[a].map(r => `- ${r}`).join('\n')).join('\n')
-  return `\n\n## Project Rules (additional criteria — treat violations as findings)\n${body}\n\nWhen a finding is a violation of one of these rules, set its \`pattern\` to that rule's first eight words, verbatim, so both engines' reports of the same rule fold into one row.\n`
+    ? RULES[present[0]].map(line).join('\n')
+    : present.map(a => `### ${a}\n` + RULES[a].map(line).join('\n')).join('\n')
+  const withIds = present.some(a => RULES[a].some(r => r.id))
+  return `\n\n## Project Rules (additional criteria — treat violations as findings)\n${body}\n` +
+    (withIds ? `\nWhen a finding violates one of these rules, set its \`rule\` to that rule's id (the bracketed code before it, e.g. \`tasks-3f2a1c\`). Keep \`pattern\` for the literal phrase from the spec text, never the rule's words: two places that break one rule are two findings.\n` : '')
 }
 
 const SEVS = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']
@@ -117,6 +126,8 @@ const FINDINGS = {
         // optional: the shortest literal phrase from the spec text that identifies the defect; the
         // command folds rows sharing it before logging (same key as the result merge)
         pattern:  { type: 'string' },
+        // optional: the id of the project rule this finding violates, copied from the bracketed code in Project Rules
+        rule:     { type: 'string' },
         // Set when this finding is the SAME concern as a prior-round finding listed in the
         // prompt (by the script-assigned id, e.g. "R1-3"), even if reworded or evolved by a fix.
         priorId:  { type: 'string' },
@@ -371,7 +382,7 @@ const engineTag = (cat, f) => {
 }
 // history v3: every row carries an outcome — open until the fixer applies it (fixed), the human gets it
 // (escalated), or the loop ends with it still open (residual). Rows stay index-aligned with cat.all.
-const historyFinding = (cat, f) => ({ title: f.title, location: f.location, severity: f.severity, category: f.category || '', ...(typeof f.pattern === 'string' && f.pattern ? { pattern: f.pattern } : {}), ...engineTag(cat, f), root: f.root, outcome: 'open' })
+const historyFinding = (cat, f) => ({ title: f.title, location: f.location, severity: f.severity, category: f.category || '', ...(typeof f.pattern === 'string' && f.pattern ? { pattern: f.pattern } : {}), ...(typeof f.rule === 'string' && f.rule ? { rule: f.rule } : {}), ...engineTag(cat, f), root: f.root, outcome: 'open' })
 // An escalated row also says why it is in the human's hands (the same disposition its needsHuman entry carries), so the log can pair
 // what the fixer judged with what the human then did. A row that is not escalated carries none.
 const markOutcome = (row, cat, f, outcome) => { const i = cat.all.indexOf(f); if (i !== -1 && row.findings[i]) { row.findings[i].outcome = outcome; if (outcome === 'escalated' && dispositionOf.has(f.root)) row.findings[i].disposition = dispositionOf.get(f.root) } }
