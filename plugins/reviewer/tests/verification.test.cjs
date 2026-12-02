@@ -56,3 +56,18 @@ test('a heading ends a task: a verifying line under a later heading belongs to n
   const v = extractVerification('- [ ] 1.1 Do it.\n\n## Notes\nRun `make test` at the end of the change.\n')
   assert.equal(v['1.1'], '')
 })
+
+test('only the verify paragraph and the list under it count: a task line that merely mentions a test or make is not its verification', () => {
+  const v = extractVerification('- [ ] 1.1 Add `make lint` to CI and write tests for the parser.\n  - the parser rejects empty input;\n  Verify with `make test`:\n  - `TestParser_Empty` fails before the change;\n  - `TestParser_Ok` passes.\n  The helper is renamed.\n  - not part of the check\n')
+  assert.equal(v['1.1'], 'Verify with `make test`:\n- `TestParser_Empty` fails before the change;\n- `TestParser_Ok` passes.')
+})
+
+test('in a long one-line task only the sentences that say how it is checked count', () => {
+  const v = extractVerification('- [ ] 1.1 Rewrite the deploy script so it reads the env file. Keep the old flags working. Verify with `make e2e` that a stack comes up. Update the docs.\n')
+  assert.equal(v['1.1'], 'Verify with `make e2e` that a stack comes up.')
+})
+
+test('a "Verification:" label keeps the sentence it introduces', () => {
+  const v = extractVerification('- [ ] 1.2 Wire the client. Verification: `make check` passes and the trace has a release label. Then tidy up.\n')
+  assert.equal(v['1.2'], 'Verification: `make check` passes and the trace has a release label.')
+})

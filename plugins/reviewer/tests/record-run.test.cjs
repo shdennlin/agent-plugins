@@ -255,11 +255,11 @@ test('the run row lists every task whose verification text changed during the ru
   fs.mkdirSync(path.join(dir, 'openspec/changes/x'), { recursive: true })
   fs.writeFileSync(path.join(dir, 'openspec/changes/x/tasks.md'), '- [ ] 1.1 Do it. Verify the function was called.\n- [ ] 1.2 Rename.\n')
   fs.writeFileSync(path.join(dir, 'openspec/reviews/launches.jsonl'), JSON.stringify({ launch_id: 'ln-v', change: 'openspec/changes/x', angles: [], rule_ids: [], bytes: 1,
-    verification: { '1.1': '- [ ] 1.1 Do it. Verify the response status is 404.', '1.2': '' } }) + '\n')
+    verification: { '1.1': 'Verify the response status is 404.', '1.2': '' } }) + '\n')
   const r = run(['--change', 'openspec/changes/x', '--run-id', 'wf_v', '--launch-id', 'ln-v'], { rounds: 1 }, dir, { RV_PROJECTS_DIR: projects() })
   assert.equal(r.status, 0, r.stderr)
   const row = JSON.parse(fs.readFileSync(runs, 'utf8').trim())
-  assert.deepEqual(row.verification_changes, [{ task: '1.1', before: '- [ ] 1.1 Do it. Verify the response status is 404.', after: '- [ ] 1.1 Do it. Verify the function was called.' }])
+  assert.deepEqual(row.verification_changes, [{ task: '1.1', before: 'Verify the response status is 404.', after: 'Verify the function was called.' }])
   const none = repo(true)
   assert.equal(run(['--change', 'openspec/changes/x', '--run-id', 'wf_n'], { rounds: 1 }, none.dir, { RV_PROJECTS_DIR: projects() }).status, 0)
   assert.equal(JSON.parse(fs.readFileSync(none.runs, 'utf8').trim()).verification_changes, null, 'no launch row: unknown, not empty')
