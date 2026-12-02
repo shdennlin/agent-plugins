@@ -93,15 +93,23 @@ When from_history is true, do NOT use the static template. Instead:
    differently each time), `dropped` (what `--top` left out: rerun with a larger `--top` when the widest dropped `changes` equals
    the narrowest listed), and `rows.invalid` or `truncated_last_line` when they are not 0 or false. `rows.superseded` is not a
    loss: those are earlier rows of a finding the same run logged again, already counted by its last row.
-4. **Draft rules**: for each kept group, write ONE imperative one-line rule in the style of
+4. **Already a rule?** A group with a `rule_id` (or, for rows logged before 1.24, a `pattern` equal to the first eight words of a
+   rule in the rules target) is a rule that keeps being violated, not a new rule: list it under **Rules still violated** with how many
+   changes it recurred in, and draft nothing for it. Repeating a rule that is already there does not make it work.
+   **Draft rules**: for each other kept group, write ONE imperative one-line rule in the style of
    the reviewer rules template, and assign it to an artifact key by category:
    scope → `proposal`, completeness/spec → `specs`, platform → `specs`, consistency → `specs`,
    design → `design`, codebase → `design`, cross-cutting → `design`, tasks → `tasks`
    (default `specs` when unclear).
 5. **Confirm**: present all candidates with AskUserQuestion (multiSelect: true), each option
-   showing the drafted rule and how many changes it recurred in. Only user-selected rules
-   proceed. If the user selects none, skip to step 6 (retirement may still apply); if there
-   is also nothing to retire, report "no rules confirmed" and STOP.
+   showing the drafted rule and how many changes it recurred in. A selected rule does NOT go into the rules file yet: pipe the
+   selected rules as `[{ "area", "text", "changes" }]` into `node "${CLAUDE_PLUGIN_ROOT}/scripts/rule-candidates.cjs" --add`, which
+   records them as `pending` candidates (and skips one that is already a rule or a candidate). Tell the user a candidate is
+   adopted only after a paired probe shows it changes first drafts: the same past request written with and without the rule,
+   its own violations counted in both (`tests/rule-probe`); the verdict is recorded with
+   `rule-candidates.cjs --set <id> --status adopted --evidence "<what the probe showed>"` (or `--status rejected`). An unprobed
+   rule can make drafts worse. If the user selects none, skip to step 6 (retirement may still apply); if there is also nothing
+   to retire, report "no rules confirmed" and STOP.
 6. **Retire**: the flywheel must prune as well as add — rules are a per-spec compliance tax.
    Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-rules.cjs" --paths` (Bash), read the file at its `rules_target`, and flag
    retirement candidates: existing rules whose
@@ -114,9 +122,11 @@ When from_history is true, do NOT use the static template. Instead:
    only user-selected ones from the rules target with Edit in this conversation — never
    via the init-reviewer agent, which is append-only by design. With dry_run, preview
    removal candidates instead of editing. No existing rules or no candidates: skip silently.
-7. **Build the template**: format the confirmed rules as a YAML fragment keyed by artifact
+7. **Build the template**: the rules to write are the adopted candidates not yet in the rules file
+   (`rule-candidates.cjs --list --status adopted`); format them as a YAML fragment keyed by artifact
    (same shape as reviewer-rules.yaml) and pass THAT as the template content in Step 3.
-   If only retirements were confirmed (no new rules), skip Step 3 and report directly.
+   If there is no adopted candidate to write (only pending ones, or only retirements), skip Step 3 and report directly, naming
+   the pending candidates.
 
 ### Step 2c: Confirm Portable Fallback (before dispatch)
 
