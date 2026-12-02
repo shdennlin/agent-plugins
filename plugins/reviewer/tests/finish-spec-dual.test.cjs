@@ -445,3 +445,18 @@ test('history keeps a row only when a finding is new or changed: an unchanged re
   ])
   assert.deepEqual(out(r).rounds.map((x) => [x.round, x.logged, x.unchanged]), [[1, 2, 0], [2, 1, 1], [3, 1, 2]])
 })
+
+test('the first run of a change hands back a label sample: up to 5 round-1 HIGH+ findings, the same 5 for the same run id; later runs hand back none', () => {
+  const { dir } = repo()
+  const r1 = Array.from({ length: 7 }, (_, i) => F(`Gap ${i}`, `R1-${i}`, 'fixed', { location: `design.md §${i}`, severity: i === 6 ? 'MEDIUM' : (i % 2 ? 'CRITICAL' : 'HIGH'), ...(i === 0 ? { rule: 'design-aaaaaa' } : {}) }))
+  const input = payload({ history: [{ round: 1, findings: r1 }], answers: [], result: { ready: true, enginesClean: true, rounds: 1, fixRounds: 0, needsHuman: 0 } })
+  const P = { RV_PROJECTS_DIR: projects() }
+  const a = out(run(['--change', 'openspec/changes/x', '--run-id', 'wf_lab1'], input, dir, P))
+  assert.equal(a.label_sample.length, 5)
+  assert.ok(a.label_sample.every((s) => ['HIGH', 'CRITICAL'].includes(s.severity) && s.change === 'openspec/changes/x' && Array.isArray(s.roots) && s.title && s.location))
+  const again = repo()
+  const b = out(run(['--change', 'openspec/changes/x', '--run-id', 'wf_lab1'], input, again.dir, P))
+  assert.deepEqual(b.label_sample.map((s) => s.title), a.label_sample.map((s) => s.title), 'the sample is seeded by the run id')
+  const second = out(run(['--change', 'openspec/changes/x', '--run-id', 'wf_lab2'], input, dir, P))
+  assert.deepEqual(second.label_sample, [])
+})

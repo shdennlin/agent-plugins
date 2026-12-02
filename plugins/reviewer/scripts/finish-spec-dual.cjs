@@ -9,6 +9,9 @@
 //                          (`unchanged` counts them), so history grows by changes, not by rounds
 //   4. record-run.cjs      append one row for the run to runs.jsonl
 //   5. questions           append one row per question asked in Step 5 to questions.jsonl (last, so nothing above can lose it)
+// On the first spec-dual run of a change (runs.jsonl holds no earlier one, by changeId) it also hands back `label_sample`: up to 5 of
+// the change's round-1 HIGH and CRITICAL findings, picked by a hash of the run id (the same run gives the same sample), for the user
+// to label real or not (record-labels.cjs). Later runs hand back an empty list: the first look is what the quality ruler measures.
 // and then reports `checkpoint`: how many spec-dual runs runs.jsonl holds for this change (this one included) and how many findings
 // the user left unsettled; from the third run on with any unsettled, `prompt` is true and `message` says what to tell the user. It is
 // a prompt, never a block, and it never changes the exit code.
@@ -33,6 +36,7 @@ const crypto = require('crypto')
 const { spawnSync } = require('child_process')
 const { resolvePaths } = require('./read-rules.cjs')
 const { normalizeChange, changeId } = require('../mcp/schema.cjs')
+const { foldFindings } = require('./fold-findings.cjs')
 
 const step = (script, args, input) => spawnSync(process.execPath, [path.join(__dirname, script), ...args], { input, encoding: 'utf8', env: process.env })
 const firstLine = (s) => String(s || '').trim().split('\n')[0] || ''
@@ -68,6 +72,31 @@ function checkpointOf(change, history) {
       '. Say so before proposing another run and ask whether to run again, narrow the change, or accept the rest: this is a prompt, not a block. ' +
       'A run over several changes counts once for each of them.'
   return { change: name, runs_on_change: tokens.length, threshold: CHECKPOINT_RUNS, unsettled, tokens, prompt, message }
+}
+const LABEL_SAMPLE = 5
+function priorRunsOf(change) {
+  const id = changeId(change)
+  let n = 0
+  try {
+    const file = path.join(path.dirname(resolvePaths().history_path), 'runs.jsonl')
+    for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+      let r; try { r = JSON.parse(line) } catch { continue }
+      if (r && r.command === 'spec-dual' && typeof r.change === 'string' && changeId(r.change) === id) n++
+    }
+  } catch { /* no runs.jsonl */ }
+  return n
+}
+function sampleOf(change, hist, runId) {
+  const first = hist.find((h, i) => (Number.isInteger(h.round) ? h.round : i + 1) === 1)
+  const raw = first && Array.isArray(first.findings) ? first.findings : []
+  if (!raw.length) return []
+  const folded = foldFindings(raw.map((f) => { if (!f || typeof f !== 'object') return f; const { change: _c, ...rest } = f; return rest })).findings
+  const high = folded.filter((f) => ['HIGH', 'CRITICAL'].includes(String(f.severity).toUpperCase()))
+  const key = (f) => crypto.createHash('sha1').update(`${runId}|${[f.root, ...(f.roots || [])].filter(Boolean).sort().join(',')}|${f.title}`).digest('hex')
+  return high.map((f) => ({ f, k: key(f) })).sort((a, b) => (a.k < b.k ? -1 : 1)).slice(0, LABEL_SAMPLE).map(({ f }) => ({
+    change: normalizeChange(change), roots: [...new Set([f.root, ...(Array.isArray(f.roots) ? f.roots : [])].filter((x) => typeof x === 'string' && x))].sort(),
+    title: f.title, location: f.location, severity: String(f.severity).toUpperCase(), category: f.category || null, ...(f.rule ? { rule_id: f.rule } : {}),
+  }))
 }
 const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')
 
@@ -125,8 +154,11 @@ function finish(o, input) {
   if (multi) for (const row of applied.history) for (const f of Array.isArray(row.findings) ? row.findings : []) if (!(f && typeof f.change === 'string' && ownerOf.has(changeId(f.change)))) unrouted++
   if (unrouted) out.warnings.push(`${unrouted} finding${unrouted === 1 ? '' : 's'} named no change of this run, so ${unrouted === 1 ? 'it was' : 'they were'} filed under the first change, ${normalizeChange(o.changes[0])}`)
 
+  const firstRun = new Map(o.changes.map((c) => [c, priorRunsOf(c) === 0]))
+  out.label_sample = []
   for (const change of o.changes) {
     const hist = forChange(change)
+    if (firstRun.get(change)) { try { out.label_sample.push(...sampleOf(change, hist, runId)) } catch (e) { out.warnings.push(`label sample could not be drawn: ${firstLine(e.message)}`) } }
     const last = new Map()   // roots -> the state last written for them in this run
     // 2 and 3. fold, then log, one round at a time; a round that fails does not stop the others
     hist.forEach((row, i) => {

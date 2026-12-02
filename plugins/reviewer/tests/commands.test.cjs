@@ -640,3 +640,11 @@ test('Step 5 runs check-questions before asking and does not ask until it passes
   const s6 = sd.slice(sd.indexOf('### Step 6'))
   assert.match(s6, /`checks`/)
 })
+test('Step 6 asks the label sample with four fixed options and no recommendation, and records the labels apart from history', () => {
+  const s6 = body('spec-dual.md').slice(body('spec-dual.md').indexOf('### Step 6'))
+  assert.match(s6, /`label_sample`/)
+  assert.match(s6, /record-labels\.cjs/)
+  for (const v of ['`real`', '`minor`', '`not-a-problem`', '`cant-tell`']) assert.ok(s6.includes(v), v)
+  assert.match(s6, /no `\(Recommended\)`/)
+  assert.match(s6, /`labels\.jsonl`/)
+})
