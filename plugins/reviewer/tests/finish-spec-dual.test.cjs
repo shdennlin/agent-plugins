@@ -383,3 +383,13 @@ test('a fourth run prompts as well (the threshold is a floor, not a one-off)', (
   const r = run(['--change', 'openspec/changes/x', '--run-id', 'wf_c4'], noAnswers(), dir, { RV_PROJECTS_DIR: projects() })
   assert.equal(out(r).checkpoint.runs_on_change, 4); assert.equal(out(r).checkpoint.prompt, true)
 })
+
+test('the launch id from start-run reaches the run row, so a launch with no run row is a run that never finished', () => {
+  const { dir, runs } = repo()
+  const r = run(['--change', 'openspec/changes/x', '--run-id', 'wf_fin-l', '--launch-id', 'ln-20261202T010000Z-abc123'], payload(), dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(lines(runs)[0].launch_id, 'ln-20261202T010000Z-abc123')
+  const none = repo()
+  assert.equal(run(['--change', 'openspec/changes/x', '--run-id', 'wf_fin-m'], payload(), none.dir, { RV_PROJECTS_DIR: projects() }).status, 0)
+  assert.equal(lines(none.runs)[0].launch_id, null)
+})

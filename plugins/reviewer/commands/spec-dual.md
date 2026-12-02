@@ -111,6 +111,15 @@ Workflow injects each area into the Claude reviewers whose angle maps to it
 (scope→proposal, completeness→specs, design→design, tasks→tasks) and all areas into the Codex
 prompt, so both engines review against the same rules `/reviewer:spec` applies.
 
+### Step 3d: Record the launch
+Before dispatching, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/start-run.cjs" --change "<path>"` from the git root, with one
+`--change` per path from Step 1 (each its own quoted argument) and `--angles` set to the comma-separated angle keys from Step 3b.
+It appends one row per change to `launches.jsonl`, next to `history.jsonl`: the size of each `.md` file as it is before any fix,
+which attempt this is for the change, the angles, the project rule ids, the plugin version and the starting commit. It prints
+`{ launch_id, changes }`; keep `launch_id` for Step 6. This row is written now because Step 6 never runs for a killed run: a
+launch with no run row is how a killed or abandoned run stays visible. If the script fails, say so in one line and go on
+without a `launch_id` (Step 6 then omits `--launch-id`); it never stops the review.
+
 ### Step 4: Dispatch the Workflow
 
 Call the Workflow tool by plugin workflow name (do NOT use `scriptPath` — plugin-cache paths are outside the session's readable directories and get rejected):
@@ -272,7 +281,7 @@ Do all of it in ONE Bash call. The Bash tool keeps no shell variable from one ca
    (a `chosen` that is none of the option labels without `typed: true`, no `ids`, a repeated id) is rejected on its own: the other questions, every answer and every history row are unaffected. `warnings` also says when an answer the user gave is covered by no question, and when a question names an id nobody answered.
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/finish-spec-dual.cjs" --change "<change>" --run-id "<the Workflow's runId, e.g. wf_8d18b064-e5c>" <<'SPEC_DUAL_JSON'
+node "${CLAUDE_PLUGIN_ROOT}/scripts/finish-spec-dual.cjs" --change "<change>" --run-id "<the Workflow's runId, e.g. wf_8d18b064-e5c>" --launch-id "<launch_id from Step 3d>" <<'SPEC_DUAL_JSON'
 <history, answers and result summary as one JSON object>
 SPEC_DUAL_JSON
 ```

@@ -2,7 +2,8 @@
 'use strict'
 // Append one row about a finished spec-dual run to runs.jsonl, next to history.jsonl.
 //
-//   node record-run.cjs --change <change> --run-id <id> [--applied <file>] < result.json
+//   node record-run.cjs --change <change> --run-id <id> [--applied <file>] [--launch-id <id>] < result.json
+// --launch-id: the id start-run.cjs printed when the run began; null when the run was not launched through it.
 //
 // stdin: { ready, enginesClean, reason?, rounds, fixRounds, needsHuman (a count, or the list), answers: [{id, answer}] }
 // --applied: the output of apply-answers.cjs; it supplies `settled` and, from the history rows, which engines were
@@ -30,13 +31,14 @@ const ANSWERS = ['fix', 'accept', 'defer', 'dismiss']
 function fail(msg) { process.stderr.write(`record-run: ${msg}\n`); process.exit(1) }
 
 function parseArgs(argv) {
-  const o = { change: null, runId: null, applied: null, command: 'spec-dual' }
+  const o = { change: null, runId: null, applied: null, command: 'spec-dual', launchId: null }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--change') o.change = argv[++i]
     else if (a === '--run-id') o.runId = argv[++i]
     else if (a === '--applied') o.applied = argv[++i]
     else if (a === '--command') o.command = argv[++i]
+    else if (a === '--launch-id') o.launchId = argv[++i]
     else throw new Error(`unknown argument: ${a}`)
   }
   if (!o.change || !String(o.change).trim()) throw new Error('--change is required')
@@ -127,6 +129,7 @@ function buildRow(o, input, applied, record, ts, meta = {}) {
   const num = (v) => (typeof v === 'number' ? v : null)
   return {
     v: 1, ts, command: o.command, change: normalizeChange(o.change), run_id: o.runId,
+    launch_id: typeof o.launchId === 'string' && o.launchId.trim() ? o.launchId.trim() : null,
     rounds: input.rounds, fix_rounds: fixRounds,
     ready: boolOrNull(input.ready, 'ready'), engines_clean: boolOrNull(input.enginesClean, 'enginesClean'),
     stop_reason: typeof input.reason === 'string' && input.reason ? input.reason : null,
@@ -158,4 +161,4 @@ if (require.main === module) {
   fs.appendFileSync(file, JSON.stringify(row) + '\n')
   process.stdout.write(`recorded run ${o.runId} → ${file}\n`)
 }
-module.exports = { buildRow, costSplit }
+module.exports = { buildRow, costSplit, pluginVersion, headOf }

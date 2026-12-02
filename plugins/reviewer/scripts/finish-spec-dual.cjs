@@ -11,7 +11,7 @@
 // the user left unsettled; from the third run on with any unsettled, `prompt` is true and `message` says what to tell the user. It is
 // a prompt, never a block, and it never changes the exit code.
 //
-//   node finish-spec-dual.cjs --change <change> [--run-id <id>] < { "history": [...], "answers": [...], "questions": [...], "result": {...} }
+//   node finish-spec-dual.cjs --change <change> [--run-id <id>] [--launch-id <id from start-run.cjs>] < { "history": [...], "answers": [...], "questions": [...], "result": {...} }
 //
 // questions (optional): [{ id, header?, question, options: [{label, description?}], chosen, typed?, ids: [finding ids] }], what the user was
 // asked and what they picked, copied as shown; a malformed one is rejected alone, never at the cost of an answer or a history row.
@@ -68,10 +68,11 @@ function checkpointOf(change, history) {
 const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')
 
 function parseArgs(argv) {
-  const o = { change: null, runId: '' }
+  const o = { change: null, runId: '', launchId: '' }
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--change') o.change = argv[++i]
     else if (argv[i] === '--run-id') o.runId = String(argv[++i] ?? '').trim()
+    else if (argv[i] === '--launch-id') o.launchId = String(argv[++i] ?? '').trim()
     else throw new Error(`unknown argument: ${argv[i]}`)
   }
   if (!o.change || !String(o.change).trim()) throw new Error('--change is required')
@@ -125,7 +126,7 @@ function finish(o, input) {
   try {
     const file = path.join(dir, 'applied.json')
     fs.writeFileSync(file, JSON.stringify(applied))
-    const r = step('record-run.cjs', ['--change', o.change, '--run-id', runId, '--applied', file], JSON.stringify({ ...(input.result || {}), answers: Array.isArray(applied.valid) ? applied.valid : answers }))
+    const r = step('record-run.cjs', ['--change', o.change, '--run-id', runId, '--applied', file, ...(o.launchId ? ['--launch-id', o.launchId] : [])], JSON.stringify({ ...(input.result || {}), answers: Array.isArray(applied.valid) ? applied.valid : answers }))
     const errLines = String(r.stderr).split('\n').map((x) => x.trim()).filter(Boolean)
     const note = errLines.find((x) => /no runtime record/.test(x))
     if (note) out.warnings.push(note.replace(/^record-run: /, ''))
