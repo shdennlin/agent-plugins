@@ -28,6 +28,7 @@ const { execFileSync } = require('child_process')
 const { resolvePaths } = require('./read-rules.cjs')
 const { normalizeChange } = require('../mcp/schema.cjs')
 const { foldFindings } = require('./fold-findings.cjs')
+const { extractVerification, diffVerification } = require('./verification.cjs')
 
 const ANSWERS = ['fix', 'accept', 'defer', 'dismiss']
 
@@ -72,6 +73,15 @@ function findRuntimeRecord(id) {
     }
   }
   return null
+}
+
+// tasks.md of the change as it is now (after the run's fixes), or null
+function tasksNow(change) {
+  try {
+    const abs = path.resolve(resolvePaths().git_root, normalizeChange(change))
+    const p = fs.statSync(abs).isDirectory() ? path.join(abs, 'tasks.md') : (path.basename(abs) === 'tasks.md' ? abs : null)
+    return p ? fs.readFileSync(p, 'utf8') : null
+  } catch { return null }
 }
 
 // The launch row start-run.cjs wrote for this run and change, or null.
@@ -188,6 +198,8 @@ function buildRow(o, input, applied, record, ts, meta = {}) {
     head: typeof meta.head === 'string' && meta.head ? meta.head : null,
     ...costSplit(record),
     ...rulerOf(applied, meta.launch || null),
+    // the tasks whose verification text changed during the run (before: the launch row; after: tasks.md now); null when unknown
+    verification_changes: meta.launch && meta.launch.verification && typeof meta.tasksNow === 'string' ? diffVerification(meta.launch.verification, extractVerification(meta.tasksNow)) : null,
   }
 }
 
@@ -203,7 +215,7 @@ if (require.main === module) {
   const record = findRuntimeRecord(o.runId)
   if (!record && /^wf_/.test(o.runId)) process.stderr.write(`record-run: no runtime record for ${o.runId}; tokens, duration, agents and model are left null\n`)
   let row
-  try { row = buildRow(o, input, applied, record, new Date().toISOString(), { plugin_version: pluginVersion(), head: headOf(o.change, resolvePaths().git_root), launch: launchRow(o.launchId, o.change) }) } catch (e) { fail(e.message) }
+  try { row = buildRow(o, input, applied, record, new Date().toISOString(), { plugin_version: pluginVersion(), head: headOf(o.change, resolvePaths().git_root), launch: launchRow(o.launchId, o.change), tasksNow: tasksNow(o.change) }) } catch (e) { fail(e.message) }
   const file = path.join(path.dirname(resolvePaths().history_path), 'runs.jsonl')
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.appendFileSync(file, JSON.stringify(row) + '\n')

@@ -648,3 +648,8 @@ test('Step 6 asks the label sample with four fixed options and no recommendation
   assert.match(s6, /no `\(Recommended\)`/)
   assert.match(s6, /`labels\.jsonl`/)
 })
+test('Step 6 says the run row lists the tasks whose verification the run changed, recorded for a person to judge', () => {
+  const s6 = body('spec-dual.md').slice(body('spec-dual.md').indexOf('### Step 6'))
+  assert.match(s6, /`verification_changes`/)
+  assert.match(s6, /never judged/)
+})

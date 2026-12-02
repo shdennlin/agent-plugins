@@ -11,6 +11,8 @@
 //   change_id  the change's folder without the archive date (schema.changeId); attempt = 1 + earlier launch rows with that id
 //   files      every .md file under the change folder (or the one file given), by bytes; nothing else is counted
 //   rule_ids   the ids of every project rule read-rules.cjs finds, all areas
+//   verification  { <task>: what tasks.md says the task is verified by } before any fix (verification.cjs), null without a tasks.md;
+//              record-run compares it with tasks.md at the end, so a fixer that changed a task's check is on record
 // stdout: { launch_id, changes: [{ change, change_id, attempt, bytes }] }. Pass launch_id to finish-spec-dual.cjs --launch-id.
 // A path that does not exist is refused (exit 1) and nothing is written: the row would describe text nobody reviewed.
 
@@ -20,6 +22,7 @@ const crypto = require('crypto')
 const { resolvePaths, readRules, AREAS } = require('./read-rules.cjs')
 const { normalizeChange, changeId } = require('../mcp/schema.cjs')
 const { pluginVersion, headOf } = require('./record-run.cjs')
+const { extractVerification } = require('./verification.cjs')
 
 const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')
 
@@ -54,6 +57,12 @@ function mdFiles(abs) {
   return out
 }
 
+// the change's tasks.md (or the file given, when it is a tasks.md), or null
+function tasksText(abs) {
+  const p = fs.statSync(abs).isDirectory() ? path.join(abs, 'tasks.md') : (path.basename(abs) === 'tasks.md' ? abs : null)
+  try { return p ? fs.readFileSync(p, 'utf8') : null } catch { return null }
+}
+
 function priorAttempts(file) {
   const seen = new Map()
   let text = ''
@@ -85,7 +94,8 @@ function main() {
     const attempt = (prior.get(id) || 0) + 1
     prior.set(id, attempt)
     return { v: 1, ts, launch_id: launchId, command: o.command, change, change_id: id, attempt, files,
-      bytes: Object.values(files).reduce((n, b) => n + b, 0), angles: o.angles, rule_ids: ids, plugin_version: version, head: headOf(change, root) }
+      bytes: Object.values(files).reduce((n, b) => n + b, 0), angles: o.angles, rule_ids: ids, plugin_version: version, head: headOf(change, root),
+      verification: tasksText(abs) === null ? null : extractVerification(tasksText(abs)) }
   })
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.appendFileSync(file, rows.map((r) => JSON.stringify(r)).join('\n') + '\n')
@@ -95,4 +105,4 @@ function main() {
 if (require.main === module) {
   try { main() } catch (e) { process.stderr.write(`start-run: ${e.message}\n`); process.exit(1) }
 }
-module.exports = { mdFiles, parseArgs }
+module.exports = { mdFiles, parseArgs, tasksText }

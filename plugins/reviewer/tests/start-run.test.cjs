@@ -84,3 +84,11 @@ test('without --change it says so and exits 1', () => {
   assert.equal(r.status, 1)
   assert.match(r.stderr, /--change/)
 })
+
+test('the launch row keeps what each task of tasks.md says it is verified by, so a fixer that changes it can be shown', () => {
+  const dir = repo({ ...CHANGE, 'openspec/changes/x/tasks.md': '## 1\n\n- [ ] 1.1 Do it. Verify with `make test`.\n- [ ] 1.2 Rename.\n' })
+  assert.equal(run(['--change', 'openspec/changes/x', '--change', 'openspec/changes/y'], dir).status, 0)
+  const [x, y] = launches(dir)
+  assert.deepEqual(x.verification, { '1.1': '- [ ] 1.1 Do it. Verify with `make test`.', '1.2': '' })
+  assert.equal(y.verification, null, 'a change without tasks.md has none')
+})
