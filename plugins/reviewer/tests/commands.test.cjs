@@ -664,3 +664,13 @@ test('init --from-history reports rules that keep being violated instead of redr
   assert.match(s2b, /--status adopted/)
   assert.doesNotMatch(s2b, /Only user-selected rules\s+proceed\./, 'a confirmed draft no longer goes straight to the rules file')
 })
+test('the judging guards borrowed from Harness² are in the paired-probe checker and the init drafting step, with their source', () => {
+  const guards = [/Length and polish are not merits in themselves/, /Agreement is support, not independent proof/, /seen once is noise/, /Judge the downside as heavily as the upside/]
+  const checker = read('templates/rule-probe-checker.md')
+  for (const g of guards) assert.match(checker, g)
+  assert.match(checker, /Harness²/); assert.match(checker, /Apache/)
+  assert.match(checker, /\{rule\}/); assert.match(checker, /\{draft\}/)
+  const init = read('commands/init.md')
+  const s2b = init.slice(init.indexOf('### Step 2b'), init.indexOf('### Step 2c'))
+  for (const g of guards) assert.match(s2b, g)
+})

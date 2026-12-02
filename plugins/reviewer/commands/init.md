@@ -96,6 +96,11 @@ When from_history is true, do NOT use the static template. Instead:
 4. **Already a rule?** A group with a `rule_id` (or, for rows logged before 1.24, a `pattern` equal to the first eight words of a
    rule in the rules target) is a rule that keeps being violated, not a new rule: list it under **Rules still violated** with how many
    changes it recurred in, and draft nothing for it. Repeating a rule that is already there does not make it work.
+   When you judge whether a group is one recurring problem and worth a rule, keep to these guards (adapted from Harness²,
+   arXiv 2610.14224, Apache 2.0): Length and polish are not merits in themselves (a long, well-argued finding is not a more real
+   one); Agreement is support, not independent proof (two engines naming it is not two changes having it);
+   a problem seen once is noise until it recurs in another change; Judge the downside as heavily as the upside (a rule every spec must pay for has to
+   be worth that cost).
    **Draft rules**: for each other kept group, write ONE imperative one-line rule in the style of
    the reviewer rules template, and assign it to an artifact key by category:
    scope → `proposal`, completeness/spec → `specs`, platform → `specs`, consistency → `specs`,
