@@ -674,3 +674,9 @@ test('the judging guards borrowed from Harness² are in the paired-probe checker
   const s2b = init.slice(init.indexOf('### Step 2b'), init.indexOf('### Step 2c'))
   for (const g of guards) assert.match(s2b, g)
 })
+test('the README names every file and script of the first-draft quality ruler', () => {
+  const r = read('README.md')
+  for (const s of ['`launches.jsonl`', '`labels.jsonl`', '`rule-candidates.jsonl`', 'scripts/quality-report.cjs', 'scripts/start-run.cjs', 'scripts/check-questions.cjs',
+    'scripts/record-labels.cjs', 'scripts/rule-candidates.cjs', '`verification_changes`', '`round1`', '`rule_id`', 'superseded']) assert.ok(r.includes(s), s)
+  assert.match(r, /\*\*1\.24\.0\*\*/)
+})
