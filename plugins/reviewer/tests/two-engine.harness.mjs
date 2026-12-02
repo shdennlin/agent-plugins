@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path'
 const HERE = dirname(fileURLToPath(import.meta.url))
 const scriptPath = join(HERE, '..', 'workflows', 'spec-dual.workflow.js')
 const scenario = process.argv[2]
-const ALL = ['reject', 'reraise', 'delivery', 'legit', 'drift', 'finalreview', 'gate', 'lowgate', 'fixerdown', 'failverdict', 'reraisecodex', 'fixerledger', 'gateunblamed', 'gatenotrun', 'badindex', 'fanout', 'angledown', 'anglecollapse', 'noangles', 'badangles', 'composition', 'rules', 'badrules', 'angledownclean']
+const ALL = ['reject', 'reraise', 'delivery', 'legit', 'drift', 'finalreview', 'gate', 'lowgate', 'fixerdown', 'failverdict', 'reraisecodex', 'fixerledger', 'gateunblamed', 'gatenotrun', 'badindex', 'fanout', 'angledown', 'anglecollapse', 'noangles', 'badangles', 'composition', 'rules', 'badrules', 'angledownclean', 'multichange']
 if (!scenario) {
   let failed = 0
   for (const sc of ALL) {
@@ -175,6 +175,14 @@ const scenarios = {
     'codex:1': { verdict: 'PASS', findings: [] }, 'fix:round1': { applied: [{ index: 1 }, { index: 2 }, { index: 3 }], rejected: [] },
     'claude:2': { verdict: 'PASS', findings: [] }, 'codex:2': { verdict: 'PASS', findings: [] },
   },
+  // several changes in one run: every prompt lists them and asks for `change`; history rows keep it
+  multichange: {
+    __change: 'openspec/changes/01-a openspec/changes/02-b',
+    'claude:1': { verdict: 'FAIL', findings: [F('C1','HIGH','Port race','design.md §Ports',{ category: 'design', change: 'openspec/changes/01-a' }),
+      F('C2','HIGH','Deploy order unclear','tasks.md:4',{ category: 'tasks', change: 'openspec/changes/02-b' })] },
+    'codex:1': { verdict: 'PASS', findings: [] }, 'fix:round1': { applied: [{ index: 1 }, { index: 2 }], rejected: [] },
+    'claude:2': { verdict: 'PASS', findings: [] }, 'codex:2': { verdict: 'PASS', findings: [] },
+  },
   // projectRules arrives as a YAML string -> ignored with a log line, no rules section anywhere
   badrules: { __rules: 'proposal:\n  - not parsed', 'claude:1': { verdict: 'PASS', findings: [] }, 'codex:1': { verdict: 'PASS', findings: [] } },
   // one angle dead in round 1: degraded, not cleared, live findings still fixed
@@ -243,7 +251,7 @@ const ANGLES_ARG = ('__angles' in S)
 const DEFAULT_RULES = { proposal: ['RULE-PROPOSAL'], specs: ['RULE-SPECS'], design: ['RULE-DESIGN'], tasks: ['RULE-TASKS'],
   ids: { proposal: ['proposal-aaaaaa'], specs: ['specs-bbbbbb'], design: ['design-cccccc'], tasks: ['tasks-dddddd'] } }
 const RULES_ARG = ('__rules' in S) ? (S.__rules === null ? undefined : S.__rules) : DEFAULT_RULES
-globalThis.args = { change: 'openspec/changes/identity-x/', maxRounds: ['reraise','reraisecodex','fixerledger'].includes(scenario) ? 3 : 2,
+globalThis.args = { change: S.__change || 'openspec/changes/identity-x/', maxRounds: ['reraise','reraisecodex','fixerledger'].includes(scenario) ? 3 : 2,
   ...(ANGLES_ARG === undefined ? {} : { angles: ANGLES_ARG }),
   ...(RULES_ARG === undefined ? {} : { projectRules: RULES_ARG }) }
 globalThis.log = m => logs.push(m)
@@ -540,6 +548,14 @@ if (scenario === 'rules') {
   assert(g2.includes('RULE-SPECS') && !g2.includes('RULE-PROPOSAL') && !g2.includes('RULE-DESIGN') && !g2.includes('RULE-TASKS'), 'completeness+consistency group gets specs rules only')
   const cx = P('codex:1')
   assert(['proposal','specs','design','tasks'].every(a => cx.includes('### ' + a)) && ['RULE-PROPOSAL','RULE-SPECS','RULE-DESIGN','RULE-TASKS'].every(r => cx.includes(r)), 'codex prompt carries every area under its own heading')
+}
+if (scenario === 'multichange') {
+  for (const c of calls.filter(c => /^(claude:|codex:)/.test(c.label))) assert(/## Several changes/.test(c.prompt) && c.prompt.includes('openspec/changes/01-a') && c.prompt.includes('openspec/changes/02-b') && /set each finding's `change`/i.test(c.prompt), c.label + ' prompt lists the changes and asks for change')
+  const r1 = result.history[0].findings
+  assert(r1.find(f => f.title === 'Port race').change === 'openspec/changes/01-a' && r1.find(f => f.title === 'Deploy order unclear').change === 'openspec/changes/02-b', 'history rows keep the change each finding is about')
+}
+if (scenario !== 'multichange') {
+  for (const c of calls.filter(c => /^(claude:|codex:)/.test(c.label))) assert(!/## Several changes/.test(c.prompt), c.label + ' a one-change review has no Several changes section')
 }
 if (scenario === 'badrules') {
   const labels = calls.map(c => c.label)

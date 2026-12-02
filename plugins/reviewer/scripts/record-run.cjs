@@ -4,6 +4,8 @@
 //
 //   node record-run.cjs --change <change> --run-id <id> [--applied <file>] [--launch-id <id>] < result.json
 // --launch-id: the id start-run.cjs printed when the run began; null when the run was not launched through it.
+// --run-changes a,b: the run covered several changes and this row is one of them; the row then carries run_changes, so tokens,
+//            duration and answers (the run's, on every one of its rows) are counted once per run_id, not once per row.
 //
 // stdin: { ready, enginesClean, reason?, rounds, fixRounds, needsHuman (a count, or the list), answers: [{id, answer}] }
 // --applied: the output of apply-answers.cjs; it supplies `settled` and, from the history rows, which engines were
@@ -39,6 +41,7 @@ function parseArgs(argv) {
     else if (a === '--applied') o.applied = argv[++i]
     else if (a === '--command') o.command = argv[++i]
     else if (a === '--launch-id') o.launchId = argv[++i]
+    else if (a === '--run-changes') o.runChanges = String(argv[++i] ?? '').split(',').map((s) => s.trim()).filter(Boolean)
     else throw new Error(`unknown argument: ${a}`)
   }
   if (!o.change || !String(o.change).trim()) throw new Error('--change is required')
@@ -130,6 +133,7 @@ function buildRow(o, input, applied, record, ts, meta = {}) {
   return {
     v: 1, ts, command: o.command, change: normalizeChange(o.change), run_id: o.runId,
     launch_id: typeof o.launchId === 'string' && o.launchId.trim() ? o.launchId.trim() : null,
+    ...(Array.isArray(o.runChanges) && o.runChanges.length > 1 ? { run_changes: o.runChanges.map(normalizeChange) } : {}),
     rounds: input.rounds, fix_rounds: fixRounds,
     ready: boolOrNull(input.ready, 'ready'), engines_clean: boolOrNull(input.enginesClean, 'enginesClean'),
     stop_reason: typeof input.reason === 'string' && input.reason ? input.reason : null,

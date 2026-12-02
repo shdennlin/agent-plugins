@@ -128,6 +128,8 @@ const FINDINGS = {
         pattern:  { type: 'string' },
         // optional: the id of the project rule this finding violates, copied from the bracketed code in Project Rules
         rule:     { type: 'string' },
+        // set when the run covers several changes: the change folder this finding is about
+        change:   { type: 'string' },
         // Set when this finding is the SAME concern as a prior-round finding listed in the
         // prompt (by the script-assigned id, e.g. "R1-3"), even if reworded or evolved by a fix.
         priorId:  { type: 'string' },
@@ -231,9 +233,16 @@ const LOCATION_RULE =
   '`<file>:<symbol>` or `<file> §<heading>` (the path as given in the spec folder, e.g. `design.md §Rollback`, `tasks.md:12`). ' +
   'A finding that spans files names the primary one here and the others in `rationale`. ' +
   'Set `pattern` to the shortest literal phrase from the spec text that identifies the defect.\n'
+// A run over several changes (args.change holds them space-separated): every finding names the change it is about, so Step 6 can
+// file it under that change instead of the first one.
+const CHANGES = String(CHANGE ?? '').trim().split(/\s+/).filter(Boolean)
+const CHANGES_RULE = CHANGES.length > 1
+  ? `\n\n## Several changes\nThis review covers ${CHANGES.length} changes: ${CHANGES.map(c => `\`${c}\``).join(', ')}. ` +
+    'Set each finding\'s `change` to the one change folder it is about, copied exactly from that list; its `location` is relative to that folder.\n'
+  : ''
 const promptTail = engine =>
   (CONTEXT ? `\n\n## Codebase context\n${CONTEXT}\n` : '') +
-  LOCATION_RULE +
+  LOCATION_RULE + CHANGES_RULE +
   ledgerBlock(false) +
   `\n(Engine: ${engine}.)`
 // Codex engine and the legacy single-agent Claude path: every angle in one prompt.
@@ -382,7 +391,7 @@ const engineTag = (cat, f) => {
 }
 // history v3: every row carries an outcome — open until the fixer applies it (fixed), the human gets it
 // (escalated), or the loop ends with it still open (residual). Rows stay index-aligned with cat.all.
-const historyFinding = (cat, f) => ({ title: f.title, location: f.location, severity: f.severity, category: f.category || '', ...(typeof f.pattern === 'string' && f.pattern ? { pattern: f.pattern } : {}), ...(typeof f.rule === 'string' && f.rule ? { rule: f.rule } : {}), ...engineTag(cat, f), root: f.root, outcome: 'open' })
+const historyFinding = (cat, f) => ({ title: f.title, location: f.location, severity: f.severity, category: f.category || '', ...(typeof f.pattern === 'string' && f.pattern ? { pattern: f.pattern } : {}), ...(typeof f.rule === 'string' && f.rule ? { rule: f.rule } : {}), ...(typeof f.change === 'string' && f.change ? { change: f.change } : {}), ...engineTag(cat, f), root: f.root, outcome: 'open' })
 // An escalated row also says why it is in the human's hands (the same disposition its needsHuman entry carries), so the log can pair
 // what the fixer judged with what the human then did. A row that is not escalated carries none.
 const markOutcome = (row, cat, f, outcome) => { const i = cat.all.indexOf(f); if (i !== -1 && row.findings[i]) { row.findings[i].outcome = outcome; if (outcome === 'escalated' && dispositionOf.has(f.root)) row.findings[i].disposition = dispositionOf.get(f.root) } }

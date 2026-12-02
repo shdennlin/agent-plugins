@@ -393,3 +393,33 @@ test('the launch id from start-run reaches the run row, so a launch with no run 
   assert.equal(run(['--change', 'openspec/changes/x', '--run-id', 'wf_fin-m'], payload(), none.dir, { RV_PROJECTS_DIR: projects() }).status, 0)
   assert.equal(lines(none.runs)[0].launch_id, null)
 })
+
+test('a run over several changes files each finding under its own change, with one run row per change sharing the run id', () => {
+  const { dir, history, runs } = repo()
+  const A = 'openspec/changes/01-a', B = 'openspec/changes/02-b'
+  const input = payload({
+    history: [{ round: 1, findings: [F('Port race', 'R1-1', 'fixed', { change: A }), F('Deploy order unclear', 'R1-2', 'fixed', { change: B, location: 'tasks.md:4' }),
+      F('No change named', 'R1-3', 'fixed', { location: 'proposal.md:1' }), F('Unknown change', 'R1-4', 'fixed', { change: 'openspec/changes/zz', location: 'design.md §9' })] }],
+    answers: [], result: { ready: true, enginesClean: true, rounds: 1, fixRounds: 0, needsHuman: 0 },
+  })
+  const r = run(['--change', A, '--change', B, '--run-id', 'wf_multi'], input, dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(r.status, 0, r.stderr)
+  const rows = lines(history)
+  const byTitle = Object.fromEntries(rows.map((x) => [x.title, x.change]))
+  assert.equal(byTitle['Port race'], A); assert.equal(byTitle['Deploy order unclear'], B)
+  assert.equal(byTitle['No change named'], A); assert.equal(byTitle['Unknown change'], A)
+  assert.ok(out(r).warnings.some((w) => /2 finding/.test(w) && /first change/.test(w)), out(r).warnings.join(' | '))
+  const rr = lines(runs)
+  assert.deepEqual(rr.map((x) => x.change), [A, B])
+  assert.ok(rr.every((x) => x.run_id === 'wf_multi' && JSON.stringify(x.run_changes) === JSON.stringify([A, B])))
+  assert.deepEqual(out(r).checkpoints.map((c) => c.change), [A, B])
+})
+
+test('a one-change run row has no run_changes and keeps a single checkpoint', () => {
+  const { dir, runs } = repo()
+  const r = run(['--change', 'openspec/changes/x', '--run-id', 'wf_one'], payload(), dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal('run_changes' in lines(runs)[0], false)
+  assert.equal(out(r).checkpoints, undefined)
+  assert.equal(typeof out(r).checkpoint, 'object')
+})

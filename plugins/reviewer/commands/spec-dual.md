@@ -142,10 +142,10 @@ git root before and after each fix pass. Default when `change` is a single `open
 folder: `spectra analyze <name> --json` and `spectra validate <name> --json`; pass `[]` to disable.
 A gate regression is escalated to `needsHuman` (disposition `gate-regression`), never auto-reverted.
 
-Decide before you dispatch: one Workflow call per change, which is what Step 6 can record correctly. A run over several
-changes at once is recorded under one change only (its history rows, run row and questions all carry that one name), so
-pass them together only when the user asks for it, and say so. Never start a run and then stop it: it has already spent
-tokens (about 0.5M per change, and a stopped run is not in `runs.jsonl`).
+Decide before you dispatch: one Workflow call per change is the default. A run over several changes at once (only when the
+user asks for it) asks every reviewer to name each finding's `change`, and Step 6 files each finding under the change it names,
+with one run row per change. Never start a run and then stop it: it has already spent tokens (about 0.5M per change, and a
+stopped run is not in `runs.jsonl`; only its launch row is).
 
 Calling Workflow here is sanctioned: this command's instructions direct you to call it.
 
@@ -287,11 +287,11 @@ SPEC_DUAL_JSON
 ```
 
 The run id is the `runId` in the Workflow tool's result (it starts with `wf_`). It ties the history rows, the `runs.jsonl` row and the runtime's own record of the run
-together, and it differs on every re-run of the same change. If the result shows no `runId`, pass `--run-id ""` and the script makes one, and says in `warnings` that tokens, duration and agents are then left null. A `--change` that contains whitespace is refused (exit 1, nothing written): when you call this for several changes in a loop, pass each change and run id as its own quoted argument, because zsh does not split an unquoted variable.
+together, and it differs on every re-run of the same change. If the result shows no `runId`, pass `--run-id ""` and the script makes one, and says in `warnings` that tokens, duration and agents are then left null. A `--change` that contains whitespace is refused (exit 1, nothing written). For a run over several changes, pass one `--change` per path, each its own quoted argument (zsh does not split an unquoted variable): every finding is filed under the change it names (a finding that names none of them goes to the first, and `warnings` says how many), each change gets its own run row with the same `run_id` and a `run_changes` list naming all of them (so the run's tokens are counted once per `run_id`, not once per row), and the output has a `checkpoints` list, one per change.
 
 It prints one JSON line, `{ run_id, settled, unmatched, rejected, questions_logged, rejected_questions, rounds, recorded, warnings }` (plus `questionsError` when `questions.jsonl` could not be written). Report in one line how many rows the user's answers settled and the
 `run_id`; name any `unmatched` ids, any failed round, every entry of `rejected` (its `id` and `reason`, such as a missing `decided_by`), and any other `warnings` (for example that the runtime record was not found). For a rejected answer, tell the user which one and why: its row stays `escalated`, and the answer was not recorded; do not re-run Step 6 to repair it, because that would log every row twice. For a rejected question (an entry of `rejected_questions`: its `id` and `reason`), tell the user which one and why: its record is lost although the answers it covered are not, so do not re-run Step 6 for it either. Say how many rows `questions_logged` wrote, and report `questionsError` if it is set.
-The output also has `checkpoint`, the cost check: how many spec-dual runs are recorded for this change and how many findings the user left unsettled. When `checkpoint.prompt` is true (the third run or later of this change, with findings still unsettled), tell the user `checkpoint.message` before you propose another run, and ask what they want; never refuse, stop or block anything because of it. Runs over several changes together count once, under the one name they were filed with.
+The output also has `checkpoint`, the cost check: how many spec-dual runs are recorded for this change and how many findings the user left unsettled. When `checkpoint.prompt` is true (the third run or later of this change, with findings still unsettled), tell the user `checkpoint.message` before you propose another run, and ask what they want; never refuse, stop or block anything because of it. A run over several changes counts once for each of them.
 The script auto-detects the target file (`openspec/reviews/history.jsonl` in Spectra repos,
 `.claude/reviewer/history.jsonl` otherwise). Logging is best-effort: it never fails or repeats the review, but it is never silent either: the exit code is 1 when a step failed,
 so say so instead of passing over it.

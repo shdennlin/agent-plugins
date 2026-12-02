@@ -30,13 +30,15 @@ const path = require('path')
 const crypto = require('crypto')
 const { spawnSync } = require('child_process')
 const { resolvePaths } = require('./read-rules.cjs')
-const { normalizeChange } = require('../mcp/schema.cjs')
+const { normalizeChange, changeId } = require('../mcp/schema.cjs')
 
 const step = (script, args, input) => spawnSync(process.execPath, [path.join(__dirname, script), ...args], { input, encoding: 'utf8', env: process.env })
 const firstLine = (s) => String(s || '').trim().split('\n')[0] || ''
 // The third run of one change is the point to stop and ask. "Unsettled" is what the user's answers left: a finding whose last row (rounds
 // in order) is still escalated or open: no answer, a deferred answer and a rejected answer all leave it so. It is not result.needsHuman,
-// which also counts the findings the user has just answered. A run over several changes is filed under one change name only.
+// which also counts the findings the user has just answered. A run over several changes (one --change each) files every finding under
+// the change it names (`change`, matched by changeId) and writes one run row and one checkpoint per change; a finding that names none
+// of them goes to the first change, and a warning says how many did.
 const CHECKPOINT_RUNS = 3
 const UNSETTLED = ['escalated', 'open']
 function unsettledCount(history) {
@@ -62,23 +64,24 @@ function checkpointOf(change, history) {
     : `${tokens.length} runs are recorded for ${name} and ${unsettled} finding${unsettled === 1 ? ' is' : 's are'} still unsettled` +
       (median === null ? '' : `; a run on it has cost about ${median} tokens`) +
       '. Say so before proposing another run and ask whether to run again, narrow the change, or accept the rest: this is a prompt, not a block. ' +
-      'Runs over several changes together are counted under one change only, so they count once.'
-  return { runs_on_change: tokens.length, threshold: CHECKPOINT_RUNS, unsettled, tokens, prompt, message }
+      'A run over several changes counts once for each of them.'
+  return { change: name, runs_on_change: tokens.length, threshold: CHECKPOINT_RUNS, unsettled, tokens, prompt, message }
 }
 const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')
 
 function parseArgs(argv) {
-  const o = { change: null, runId: '', launchId: '' }
+  const o = { change: null, changes: [], runId: '', launchId: '' }
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--change') o.change = argv[++i]
+    if (argv[i] === '--change') o.changes.push(argv[++i])
     else if (argv[i] === '--run-id') o.runId = String(argv[++i] ?? '').trim()
     else if (argv[i] === '--launch-id') o.launchId = String(argv[++i] ?? '').trim()
     else throw new Error(`unknown argument: ${argv[i]}`)
   }
-  if (!o.change || !String(o.change).trim()) throw new Error('--change is required')
+  if (!o.changes.length || o.changes.some((c) => !c || !String(c).trim())) throw new Error('--change is required')
   // A change id is a path such as openspec/changes/<name>. Whitespace inside it means a shell variable was not split (zsh does not
   // split an unquoted $var), so refuse now: every row and the run record would be filed under a key that is not the change.
-  if (/\s/.test(String(o.change).trim())) throw new Error(`--change must not contain whitespace (got ${JSON.stringify(o.change)}): pass the change path alone; the run id goes in --run-id`)
+  for (const c of o.changes) if (/\s/.test(String(c).trim())) throw new Error(`--change must not contain whitespace (got ${JSON.stringify(c)}): pass each change path as its own --change; the run id goes in --run-id`)
+  o.change = o.changes[0]
   return o
 }
 
@@ -108,31 +111,48 @@ function finish(o, input) {
   out.rejected_questions = applied.rejected_questions || []
   if (out.rejected.length || out.rejected_questions.length) failed = true
 
-  // 2 and 3. fold, then log, one round at a time; a round that fails does not stop the others
-  applied.history.forEach((row, i) => {
-    const findings = Array.isArray(row.findings) ? row.findings : []
-    if (!findings.length) return
-    const round = Number.isInteger(row.round) && row.round >= 1 ? row.round : i + 1
-    const f = step('fold-findings.cjs', [], JSON.stringify(findings))
-    if (f.status !== 0) { out.rounds.push({ round, ok: false, error: `fold: ${firstLine(f.stderr)}` }); failed = true; return }
-    const l = step('log-findings.cjs', ['--change', o.change, '--source', 'spec-dual', '--round', String(round), '--run-id', runId], JSON.stringify(JSON.parse(f.stdout).findings))
-    if (l.status !== 0) { out.rounds.push({ round, ok: false, error: firstLine(l.stderr) || 'log-findings failed' }); failed = true; return }
-    const m = /logged (\d+)/.exec(l.stdout)
-    out.rounds.push({ round, ok: true, logged: m ? Number(m[1]) : null })
-  })
+  // Which change each finding belongs to: the --change whose changeId it names, else the first (counted, and said in warnings).
+  const multi = o.changes.length > 1
+  const ownerOf = new Map(o.changes.map((c) => [changeId(c), c]))
+  let unrouted = 0
+  const forChange = (c) => applied.history.map((row) => ({ ...row, findings: (Array.isArray(row.findings) ? row.findings : []).filter((f) => {
+    if (!multi) return true
+    const named = f && typeof f.change === 'string' ? ownerOf.get(changeId(f.change)) : undefined
+    return (named || o.changes[0]) === c
+  }) }))
+  if (multi) for (const row of applied.history) for (const f of Array.isArray(row.findings) ? row.findings : []) if (!(f && typeof f.change === 'string' && ownerOf.has(changeId(f.change)))) unrouted++
+  if (unrouted) out.warnings.push(`${unrouted} finding${unrouted === 1 ? '' : 's'} named no change of this run, so ${unrouted === 1 ? 'it was' : 'they were'} filed under the first change, ${normalizeChange(o.changes[0])}`)
 
-  // 4. the run itself
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'finish-spec-dual-'))
-  try {
-    const file = path.join(dir, 'applied.json')
-    fs.writeFileSync(file, JSON.stringify(applied))
-    const r = step('record-run.cjs', ['--change', o.change, '--run-id', runId, '--applied', file, ...(o.launchId ? ['--launch-id', o.launchId] : [])], JSON.stringify({ ...(input.result || {}), answers: Array.isArray(applied.valid) ? applied.valid : answers }))
-    const errLines = String(r.stderr).split('\n').map((x) => x.trim()).filter(Boolean)
-    const note = errLines.find((x) => /no runtime record/.test(x))
-    if (note) out.warnings.push(note.replace(/^record-run: /, ''))
-    if (r.status === 0) out.recorded = true
-    else { out.recordError = (errLines.filter((x) => x !== note).pop() || 'record-run failed').replace(/^record-run: /, ''); failed = true }
-  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  for (const change of o.changes) {
+    const hist = forChange(change)
+    // 2 and 3. fold, then log, one round at a time; a round that fails does not stop the others
+    hist.forEach((row, i) => {
+      const findings = row.findings.map((f) => { if (!f || typeof f !== 'object') return f; const { change: _c, ...rest } = f; return rest })
+      if (!findings.length) return
+      const round = Number.isInteger(row.round) && row.round >= 1 ? row.round : i + 1
+      const tag = multi ? { change: normalizeChange(change) } : {}
+      const f = step('fold-findings.cjs', [], JSON.stringify(findings))
+      if (f.status !== 0) { out.rounds.push({ round, ...tag, ok: false, error: `fold: ${firstLine(f.stderr)}` }); failed = true; return }
+      const l = step('log-findings.cjs', ['--change', change, '--source', 'spec-dual', '--round', String(round), '--run-id', runId], JSON.stringify(JSON.parse(f.stdout).findings))
+      if (l.status !== 0) { out.rounds.push({ round, ...tag, ok: false, error: firstLine(l.stderr) || 'log-findings failed' }); failed = true; return }
+      const m = /logged (\d+)/.exec(l.stdout)
+      out.rounds.push({ round, ...tag, ok: true, logged: m ? Number(m[1]) : null })
+    })
+
+    // 4. the run itself, one row per change (the same run id; run_changes names them all, so the run's tokens are counted once)
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'finish-spec-dual-'))
+    try {
+      const file = path.join(dir, 'applied.json')
+      fs.writeFileSync(file, JSON.stringify({ ...applied, history: hist }))
+      const extra = [...(o.launchId ? ['--launch-id', o.launchId] : []), ...(multi ? ['--run-changes', o.changes.map(normalizeChange).join(',')] : [])]
+      const r = step('record-run.cjs', ['--change', change, '--run-id', runId, '--applied', file, ...extra], JSON.stringify({ ...(input.result || {}), answers: Array.isArray(applied.valid) ? applied.valid : answers }))
+      const errLines = String(r.stderr).split('\n').map((x) => x.trim()).filter(Boolean)
+      const note = errLines.find((x) => /no runtime record/.test(x))
+      if (note && !out.warnings.includes(note.replace(/^record-run: /, ''))) out.warnings.push(note.replace(/^record-run: /, ''))
+      if (r.status === 0) out.recorded = change === o.changes[0] ? true : out.recorded
+      else { out.recorded = false; out.recordError = (errLines.filter((x) => x !== note).pop() || 'record-run failed').replace(/^record-run: /, ''); failed = true }
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  }
 
   // 5. the questions, last: whatever failed above, what was asked is still worth keeping; with none valid no file is made
   const asked = Array.isArray(applied.questions) ? applied.questions : []
@@ -141,11 +161,15 @@ function finish(o, input) {
       const file = path.join(path.dirname(resolvePaths().history_path), 'questions.jsonl')
       fs.mkdirSync(path.dirname(file), { recursive: true })
       const ts = new Date().toISOString()
-      fs.appendFileSync(file, asked.map((q) => JSON.stringify({ v: 1, ts, run_id: runId, change: normalizeChange(o.change), ...q })).join('\n') + '\n')
+      fs.appendFileSync(file, asked.map((q) => JSON.stringify({ v: 1, ts, run_id: runId, change: normalizeChange(o.change), ...(multi ? { changes: o.changes.map(normalizeChange) } : {}), ...q })).join('\n') + '\n')
       out.questions_logged = asked.length
     } catch (e) { out.questionsError = firstLine(e.message) || 'questions.jsonl could not be written'; failed = true }
   }
-  try { out.checkpoint = checkpointOf(o.change, applied.history) } catch (e) { out.checkpoint = null; out.warnings.push(`checkpoint could not be computed: ${firstLine(e.message)}`) }
+  try {
+    const cps = o.changes.map((c) => checkpointOf(c, forChange(c)))
+    out.checkpoint = cps[0]
+    if (multi) out.checkpoints = cps
+  } catch (e) { out.checkpoint = null; out.warnings.push(`checkpoint could not be computed: ${firstLine(e.message)}`) }
   return { out, failed }
 }
 
