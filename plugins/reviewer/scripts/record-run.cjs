@@ -27,6 +27,7 @@ const path = require('path')
 const { execFileSync } = require('child_process')
 const { resolvePaths } = require('./read-rules.cjs')
 const { normalizeChange } = require('../mcp/schema.cjs')
+const { foldFindings } = require('./fold-findings.cjs')
 
 const ANSWERS = ['fix', 'accept', 'defer', 'dismiss']
 
@@ -73,6 +74,20 @@ function findRuntimeRecord(id) {
   return null
 }
 
+// The launch row start-run.cjs wrote for this run and change, or null.
+function launchRow(launchId, change) {
+  if (typeof launchId !== 'string' || !launchId.trim()) return null
+  const file = path.join(path.dirname(resolvePaths().history_path), 'launches.jsonl')
+  let text = ''
+  try { text = fs.readFileSync(file, 'utf8') } catch { return null }
+  const name = normalizeChange(change)
+  for (const line of text.split('\n')) {
+    let r; try { r = JSON.parse(line) } catch { continue }
+    if (r && r.launch_id === launchId.trim() && r.change === name) return r
+  }
+  return null
+}
+
 function pluginVersion() {
   try { const v = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '.claude-plugin', 'plugin.json'), 'utf8')).version; return typeof v === 'string' && v ? v : null } catch { return null }
 }
@@ -110,6 +125,34 @@ function costSplit(record) {
   return { status, tokens_by_role: by }
 }
 
+// The ruler and the first look: which angles and rules measured this run (from its launch row; null without one), what each round
+// ran (`rounds_detail`: engines down and how many Claude reviewers), and `round1`, the count the quality report is built on, folded the
+// way the history log folds it. `round1` is written even when round 1 found nothing, so a clean first review is a 0, not a missing row.
+// complete: no engine was down in round 1 and every angle had its reviewer (null when the launch row, and so the angle count, is unknown).
+const HIGH_PLUS = ['CRITICAL', 'HIGH']
+function rulerOf(applied, launch) {
+  const rows = applied && Array.isArray(applied.history) ? applied.history : null
+  const angles = launch && Array.isArray(launch.angles) ? launch.angles : null
+  const detail = rows ? rows.map((h, i) => ({ round: Number.isInteger(h.round) ? h.round : i + 1, engines_down: Array.isArray(h.enginesDown) ? [...h.enginesDown].sort() : [],
+    claude_agents: Array.isArray(h.claudeAgents) ? h.claudeAgents.length : null })) : null
+  let round1 = null
+  if (rows) {
+    const first = rows.find((h, i) => (Number.isInteger(h.round) ? h.round : i + 1) === 1)
+    const raw = first && Array.isArray(first.findings) ? first.findings : []
+    const folded = raw.length ? foldFindings(raw).findings : []
+    const byRule = {}
+    for (const f of folded) if (typeof f.rule === 'string' && f.rule) byRule[f.rule] = (byRule[f.rule] || 0) + 1
+    const d = detail.find((x) => x.round === 1)
+    const complete = !angles || !d ? null : d.engines_down.length === 0 && (angles.length ? d.claude_agents === angles.length : d.claude_agents !== null && d.claude_agents > 0)
+    round1 = { complete, findings: folded.length, high_plus: folded.filter((f) => HIGH_PLUS.includes(String(f.severity).toUpperCase())).length, by_rule: byRule }
+  }
+  return {
+    angles, rule_ids: launch && Array.isArray(launch.rule_ids) ? launch.rule_ids : null,
+    start_bytes: launch && Number.isInteger(launch.bytes) ? launch.bytes : null,
+    rounds_detail: detail, round1,
+  }
+}
+
 function buildRow(o, input, applied, record, ts, meta = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('stdin must be a JSON object')
   if (!isCount(input.rounds)) throw new Error('rounds must be a whole number')
@@ -144,6 +187,7 @@ function buildRow(o, input, applied, record, ts, meta = {}) {
     plugin_version: typeof meta.plugin_version === 'string' && meta.plugin_version ? meta.plugin_version : null,
     head: typeof meta.head === 'string' && meta.head ? meta.head : null,
     ...costSplit(record),
+    ...rulerOf(applied, meta.launch || null),
   }
 }
 
@@ -159,7 +203,7 @@ if (require.main === module) {
   const record = findRuntimeRecord(o.runId)
   if (!record && /^wf_/.test(o.runId)) process.stderr.write(`record-run: no runtime record for ${o.runId}; tokens, duration, agents and model are left null\n`)
   let row
-  try { row = buildRow(o, input, applied, record, new Date().toISOString(), { plugin_version: pluginVersion(), head: headOf(o.change, resolvePaths().git_root) }) } catch (e) { fail(e.message) }
+  try { row = buildRow(o, input, applied, record, new Date().toISOString(), { plugin_version: pluginVersion(), head: headOf(o.change, resolvePaths().git_root), launch: launchRow(o.launchId, o.change) }) } catch (e) { fail(e.message) }
   const file = path.join(path.dirname(resolvePaths().history_path), 'runs.jsonl')
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.appendFileSync(file, JSON.stringify(row) + '\n')

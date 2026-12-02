@@ -202,3 +202,50 @@ test('an agent whose tokens are not a number is still counted as an agent and ad
   const row = buildRow({ change: 'x', runId: 'wf_x', command: 'spec-dual' }, result(), null, rec, '2026-12-01T00:00:00.000Z')
   assert.deepEqual(row.tokens_by_role.codex, { agents: 2, tokens: 10 })
 })
+
+test('the run row carries the ruler from its launch row and a round-1 summary written even when round 1 found nothing', () => {
+  const { buildRow } = require('../scripts/record-run.cjs')
+  const o = { change: 'openspec/changes/x', runId: 'wf_r', command: 'spec-dual', launchId: 'ln-1' }
+  const launch = { launch_id: 'ln-1', change: 'openspec/changes/x', angles: ['scope', 'tasks'], rule_ids: ['tasks-3f2a1c'], bytes: 175 }
+  const F = (title, severity, extra = {}) => ({ title, location: 'tasks.md:' + title.length, severity, category: 'tasks', engine: 'claude', engines: ['claude'], root: 'R-' + title, outcome: 'open', ...extra })
+  const app = { history: [
+    { round: 1, findings: [F('a', 'HIGH', { rule: 'tasks-3f2a1c' }), F('bb', 'CRITICAL', { rule: 'tasks-3f2a1c' }), F('ccc', 'MEDIUM')], enginesDown: [], claudeAgents: ['claude:scope:1', 'claude:tasks:1'] },
+    { round: 2, findings: [], enginesDown: ['codex'], degraded: true, claudeAgents: ['claude:scope+design:2'] },
+  ], settled: 0 }
+  const row = buildRow(o, { rounds: 2, fixRounds: 1, needsHuman: 0 }, app, null, 't', { launch })
+  assert.deepEqual(row.angles, ['scope', 'tasks']); assert.deepEqual(row.rule_ids, ['tasks-3f2a1c']); assert.equal(row.start_bytes, 175)
+  assert.deepEqual(row.rounds_detail, [{ round: 1, engines_down: [], claude_agents: 2 }, { round: 2, engines_down: ['codex'], claude_agents: 1 }])
+  assert.deepEqual(row.round1, { complete: true, findings: 3, high_plus: 2, by_rule: { 'tasks-3f2a1c': 2 } })
+  // a clean round 1 still writes its zero; an engine down makes it incomplete; a missing agent makes it incomplete
+  const clean = buildRow(o, { rounds: 1 }, { history: [{ round: 1, findings: [], enginesDown: [], claudeAgents: ['claude:scope:1', 'claude:tasks:1'] }] }, null, 't', { launch })
+  assert.deepEqual(clean.round1, { complete: true, findings: 0, high_plus: 0, by_rule: {} })
+  const down = buildRow(o, { rounds: 1 }, { history: [{ round: 1, findings: [], enginesDown: ['codex'], claudeAgents: ['claude:scope:1', 'claude:tasks:1'] }] }, null, 't', { launch })
+  assert.equal(down.round1.complete, false)
+  const short = buildRow(o, { rounds: 1 }, { history: [{ round: 1, findings: [], enginesDown: [], claudeAgents: ['claude:scope:1'] }] }, null, 't', { launch })
+  assert.equal(short.round1.complete, false)
+  // no launch row: the ruler fields are null, never guessed
+  const bare = buildRow(o, { rounds: 1 }, { history: [{ round: 1, findings: [], enginesDown: [] }] }, null, 't', {})
+  assert.equal(bare.angles, null); assert.equal(bare.rule_ids, null); assert.equal(bare.start_bytes, null); assert.equal(bare.round1.complete, null)
+  // no applied history: no round-1 summary at all
+  assert.equal(buildRow(o, { rounds: 1 }, null, null, 't', {}).round1, null)
+})
+
+test('the run row folds round 1 the way the history log does, so its count matches the logged rows', () => {
+  const { buildRow } = require('../scripts/record-run.cjs')
+  const o = { change: 'x', runId: 'wf_f', command: 'spec-dual' }
+  const twin = (engine, severity) => ({ title: 'Goal is not measurable', location: 'proposal.md:4', severity, category: 'scope', engine, engines: [engine], root: 'R-' + engine, outcome: 'open' })
+  const row = buildRow(o, { rounds: 1 }, { history: [{ round: 1, findings: [twin('claude', 'MEDIUM'), twin('codex', 'HIGH')], enginesDown: [] }] }, null, 't', {})
+  assert.equal(row.round1.findings, 1); assert.equal(row.round1.high_plus, 1)
+})
+
+test('record-run reads the launch row named by --launch-id for this change', () => {
+  const { dir, runs } = repo(true)
+  fs.writeFileSync(path.join(dir, 'openspec/reviews/launches.jsonl'), [
+    { launch_id: 'ln-a', change: 'openspec/changes/x', angles: ['scope'], rule_ids: [], bytes: 9 },
+    { launch_id: 'ln-a', change: 'openspec/changes/y', angles: ['scope'], rule_ids: [], bytes: 99 },
+  ].map((r) => JSON.stringify(r)).join('\n') + '\n')
+  const r = run(['--change', 'openspec/changes/y', '--run-id', 'wf_l', '--launch-id', 'ln-a'], { rounds: 1 }, dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(r.status, 0, r.stderr)
+  const row = JSON.parse(fs.readFileSync(runs, 'utf8').trim())
+  assert.equal(row.start_bytes, 99); assert.deepEqual(row.angles, ['scope'])
+})

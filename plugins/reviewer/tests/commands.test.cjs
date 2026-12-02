@@ -617,3 +617,8 @@ test('spec-dual records the launch before the Workflow runs and hands its id to 
   const s6 = sd.slice(sd.indexOf('### Step 6'))
   assert.match(s6, /finish-spec-dual\.cjs" --change "<change>" --run-id "[^"]*" --launch-id "/)
 })
+test('spec-dual Step 6 names the ruler fields and the round-1 summary the run row now carries', () => {
+  const s6 = body('spec-dual.md').slice(body('spec-dual.md').indexOf('### Step 6'))
+  for (const f of ['`launch_id`', '`angles`', '`rule_ids`', '`start_bytes`', '`rounds_detail`', '`round1`']) assert.ok(s6.includes(f), f)
+  assert.match(s6, /written even when round 1 found nothing/)
+})
