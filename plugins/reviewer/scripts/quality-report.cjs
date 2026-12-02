@@ -6,7 +6,8 @@
 //
 //   node quality-report.cjs [--root <abs>]
 //
-// first_runs     one per change (changeId): its earliest spec-dual run row that has a round1 summary; banded by start_bytes
+// first_runs     one per change (changeId): its earliest spec-dual run row that has a round1 summary; banded by start_bytes;
+//                prior_killed counts launches of it that never finished before this run (the draft may have been edited since)
 // excluded       { change_id, reason }: pre-reviewed (history has a /reviewer:spec row for it before that run), incomplete (round 1
 //                ran without an engine or an angle reviewer), no-round1 (a row from before 1.24), killed (a launch row with no run row)
 // batches        per ruler key (plugin_version, model, angles, rule_ids): per band { n, median, values } of round-1 HIGH+ counts;
@@ -53,7 +54,9 @@ function buildQualityReport({ runs = [], launches = [], history = [], labels = [
     if (specBefore(id, r.ts)) { excluded.push({ change_id: id, run_id: r.run_id ?? null, reason: 'pre-reviewed' }); continue }
     if (r.round1.complete === false) { excluded.push({ change_id: id, run_id: r.run_id ?? null, reason: 'incomplete' }); continue }
     const { key } = rulerKey(r)
-    first.push({ change_id: id, change: r.change, run_id: r.run_id ?? null, ts: r.ts ?? null, ruler_key: key, band: bandOf(r.start_bytes), start_bytes: r.start_bytes ?? null,
+    const finishedIds = new Set(runs.map((x) => x && x.launch_id).filter(Boolean))
+    const priorKilled = launches.filter((l) => l && (l.change_id || (typeof l.change === 'string' ? changeId(l.change) : null)) === id && !finishedIds.has(l.launch_id) && String(l.ts ?? '') < String(r.ts ?? '')).length
+    first.push({ change_id: id, change: r.change, prior_killed: priorKilled, run_id: r.run_id ?? null, ts: r.ts ?? null, ruler_key: key, band: bandOf(r.start_bytes), start_bytes: r.start_bytes ?? null,
       high_plus: r.round1.high_plus, findings: r.round1.findings, by_rule: r.round1.by_rule || {} })
   }
   const finished = new Set(runs.map((r) => r && r.launch_id).filter(Boolean))

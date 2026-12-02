@@ -67,3 +67,12 @@ test('the script reads the files next to history.jsonl and prints one JSON repor
   assert.equal(o.bands_bytes.small_below, 30000); assert.equal(o.bands_bytes.large_above, 80000)
   fs.rmSync(dir, { recursive: true, force: true })
 })
+
+test('a first run that came after a killed launch of the same change says so (prior_killed), so its draft may not be the first look', () => {
+  const runs = [run('a', 'r1', '2026-12-03T00:00Z', 4)]
+  const launches = [{ launch_id: 'ln-old', change_id: 'a', change: 'openspec/changes/a', ts: '2026-12-02T00:00Z', attempt: 1 }, { launch_id: 'ln-r1', change_id: 'a', attempt: 2 }]
+  const r = buildQualityReport({ runs, launches, history: [], labels: [], harness: [] })
+  assert.equal(r.first_runs[0].prior_killed, 1)
+  const clean = buildQualityReport({ runs, launches: [{ launch_id: 'ln-r1', change_id: 'a', attempt: 1 }], history: [], labels: [], harness: [] })
+  assert.equal(clean.first_runs[0].prior_killed, 0)
+})
