@@ -178,6 +178,13 @@ On every question about a finding, also add one fixed option: `This isn't a real
 
 On every question where you recommend an option, also add one fixed option as the last option: `I can't judge this, go with your recommendation` (spelled exactly as one of these two, because the script recognises it by its text: `我判斷不了,照你的推薦` for a Chinese-speaking user, the English one for everyone else). It has no `(Recommended)` label and needs no description beyond one short sentence. It is not an alternative: it lets the user say the detail is too fine, or outside what they know, without having to pretend they agree. A question has at most four options, so with a recommendation, the dismiss option and this one, keep at most one other alternative (a question with no recommendation gets no such option, so it can keep two) and leave the rest to the user's own "Other". A question with no recommendation gets no "can't judge" option.
 
+Before each AskUserQuestion call, check the questions you are about to ask: pipe `{ "questions": [<each question with its
+id, question, options and the finding ids it covers>], "findings": [<{ id, rule, pattern } of those findings>] }` into
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/check-questions.cjs"`. It exits 1 and names each problem by question: `sentences` (the
+options other than the two fixed ones do not have the same number of sentences: shorten or lengthen until they do),
+`dismiss-option` or `cant-judge-option` (a fixed option is missing), `too-many-ids` (one question would settle more than 3 findings
+and they do not all break one rule or share one pattern: split it). Fix the questions and run it again; do not ask until it exits 0.
+
 Record every answer as
 `{ "id": <the needsHuman id>, "answer": <fix | accept | defer | dismiss>, "decided_by": <human | assistant>, "stance": <agreed | deferred | overrode, optional>, "note": <one line, optional> }`: the id is the finding's root, which every `history` row of that issue
 also carries. The answer is `fix`, `accept`, `defer` or `dismiss`:
@@ -277,7 +284,7 @@ Do all of it in ONE Bash call. The Bash tool keeps no shell variable from one ca
 4. `record-run.cjs` appends one row to `runs.jsonl`, next to `history.jsonl`: the rounds, whether it was ready, why it stopped, how many answers of each kind, which engines
    were down, the tokens, duration and agents the runtime recorded for this run id, the `plugin_version` that ran, how the tokens split by role (`tokens_by_role`: `claude`, `codex`, `fixer`, and `other` for a label it does not know) and the run's `status`, and the `head` commit the run started from (read in the change's own directory, so a change inside a submodule gets the submodule's HEAD; it marks the starting state, not the reviewed text, and either is `null` when it cannot be read). From its launch row (`launch_id`, Step 3d) it also copies the ruler that measured the run: `angles`, `rule_ids` and `start_bytes` (the size before any fix); `rounds_detail` lists, per round, the engines that were down and how many Claude reviewers ran; and `round1` is the first look, folded the way the history is: `{ complete, findings, high_plus, by_rule }`, written even when round 1 found nothing (`complete` is false when an engine or an angle reviewer was missing). A killed run never reaches Step 6, so it is not in `runs.jsonl`.
 5. `questions.jsonl`, next to the other two, gets one row per valid question from Step 5 (`v`, `ts`, `run_id`, `change`, then `id`, `seq` (its position in the list), `call` (the AskUserQuestion call you numbered), `header`, `question`, `options`, `chosen`, `typed` when the user used their own words,
-   `ids`, and `settled_rows`, how many history rows the answers to that question settled). It is written last, so a failed round or run record cannot lose it, and no file is made when no question is valid. A malformed question
+   `ids`, `settled_rows`, how many history rows the answers to that question settled, and `checks`, the question checks it failed, when any: the question is kept anyway, because the user already answered it). It is written last, so a failed round or run record cannot lose it, and no file is made when no question is valid. A malformed question
    (a `chosen` that is none of the option labels without `typed: true`, no `ids`, a repeated id) is rejected on its own: the other questions, every answer and every history row are unaffected. `warnings` also says when an answer the user gave is covered by no question, and when a question names an id nobody answered.
 
 ```bash

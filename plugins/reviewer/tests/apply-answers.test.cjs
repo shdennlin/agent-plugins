@@ -273,7 +273,7 @@ test('a question comes back as one row: its text, the options as asked (label an
   const o = out(run({ history: history(), answers: [A('R1-1', 'fix', { stance: 'agreed' }), A('R1-2', 'fix', { stance: 'agreed' })], questions: [{ ...q, preview: 'dropped', options: q.options.map((x) => ({ ...x, extra: 1 })) }] }))
   assert.deepEqual(o.rejected_questions, [])
   assert.equal(o.questions.length, 1)
-  assert.deepEqual(o.questions[0], { id: 'Q1', header: 'h', question: 'which way for R1-1, R1-2?', options: q.options, chosen: 'Do it (Recommended)', ids: ['R1-1', 'R1-2'], settled_rows: 3, seq: 1 })
+  assert.deepEqual(o.questions[0], { id: 'Q1', header: 'h', question: 'which way for R1-1, R1-2?', options: q.options, chosen: 'Do it (Recommended)', ids: ['R1-1', 'R1-2'], settled_rows: 3, seq: 1, checks: ['dismiss-option'] })   // the fixture has no fixed dismiss option
 })
 
 test('the user\'s own words are a valid choice only with typed: true, and are kept as typed', () => {
@@ -478,4 +478,17 @@ test('a dismissal is read the same way: the dismiss option is overrode unless it
 test('a question that was itself rejected is not a reference: the answer under it is applied unchecked', () => {
   const o = out(run({ history: history(), answers: [A('R1-1', 'fix', { stance: 'deferred' })], questions: [askedWith('not an option')] }))
   assert.equal(o.questions.length, 0); assert.deepEqual(o.rejected, []); assert.equal(o.history[0].findings[0].outcome, 'fixed')
+})
+
+test('a kept question records which question checks it failed (checks), and is kept anyway: the user already answered it', () => {
+  const opts = [{ label: 'Platform (Recommended)', description: 'Platform owns it. They are on call. It costs a meeting.' }, { label: 'Feature team', description: 'They own it.' }]
+  const r = run({ history: history(), answers: [{ id: 'R1-1', answer: 'accept', decided_by: 'human', stance: 'agreed' }],
+    questions: [{ id: 'Q1', question: 'Who owns rollback?', options: opts, chosen: 'Platform (Recommended)', ids: ['R1-1'] },
+      { id: 'Q2', question: 'Drift?', options: [{ label: 'Fix', description: 'Fix it.' }, { label: '這不是真的問題', description: 'Drop it.' }], chosen: 'Fix', ids: ['R1-2'] }] })
+  assert.equal(r.status, 0, r.stderr)
+  const qs = out(r).questions
+  assert.equal(qs.length, 2)
+  assert.deepEqual(qs[0].checks, ['sentences', 'dismiss-option', 'cant-judge-option'])
+  assert.equal('checks' in qs[1], false)
+  assert.deepEqual(out(r).rejected_questions, [])
 })

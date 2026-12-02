@@ -28,6 +28,7 @@
 
 const fs = require('fs')
 const { decisionProblems } = require('../mcp/schema.cjs')
+const { questionChecks } = require('./check-questions.cjs')
 
 const MAP = { fix: 'fixed', accept: 'accepted', defer: null, dismiss: 'dismissed' }
 const SETTLE_FROM = ['escalated', 'open']
@@ -167,13 +168,18 @@ function apply(input) {
   }))
 
   // questions, part 2: one row per question that was asked, now that the answers have settled (settled_rows).
+  // Each kept question also records the Step 5 question checks it failed (check-questions.cjs): kept anyway, since the user already
+  // answered it, so the nudge is on record instead of thrown away with the answer.
+  const findingsById = rows.filter((f) => f && typeof f.root === 'string').map((f) => ({ id: f.root, rule: f.rule, pattern: f.pattern }))
   const questions = qKept.map(({ q, index }) => {
     const ids = [...new Set(q.ids)]
+    const checks = questionChecks(q, findingsById).map((p) => p.check)
     return {
       id: q.id, seq: index + 1, ...(q.call !== undefined ? { call: q.call } : {}), ...(q.header !== undefined ? { header: q.header } : {}), question: q.question,
       options: q.options.map((o) => ({ label: o.label, ...(o.description !== undefined ? { description: o.description } : {}) })),
       chosen: q.chosen, ...(q.typed === true ? { typed: true } : {}), ids,
       settled_rows: ids.reduce((n, id) => n + (settledById.get(id) || 0), 0),
+      ...(checks.length ? { checks } : {}),
     }
   })
   // seq is the position given (a rejected neighbour does not renumber it); call is supplied, since the script cannot see which
