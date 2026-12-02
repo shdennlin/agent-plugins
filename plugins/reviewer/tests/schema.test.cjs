@@ -168,6 +168,15 @@ test('pattern and run_id may be null; title/category/location must not be empty;
   for (const k of ['title', 'category', 'location']) { const x = goodRow(); x[k] = ''; assert.match(validateHistoryRow(x).join('\n'), new RegExp(`${k}: must not be empty`)) }
   const extra = goodRow(); extra.fixed_by = 'x'; assert.match(validateHistoryRow(extra).join('\n'), /fixed_by: unknown property/)
 })
+test('changeId names a change by its folder, with the archive date prefix dropped', () => {
+  const { changeId } = require('../mcp/schema.cjs')
+  assert.equal(changeId('openspec/changes/02-report-verbatim-excerpt'), '02-report-verbatim-excerpt')
+  assert.equal(changeId('./openspec/changes/archive/2026-12-01-02-report-verbatim-excerpt/'), '02-report-verbatim-excerpt')
+  assert.equal(changeId('2026-10-28-easm-discovery-workflow'), 'easm-discovery-workflow')
+  assert.equal(changeId('openspec/changes/2026-review'), '2026-review')      // a year alone is part of the name
+  assert.equal(changeId(''), '')
+})
+
 test('normalizeChange strips ./, trailing slashes and doubled slashes', () => {
   assert.equal(normalizeChange('./openspec/changes/x/'), 'openspec/changes/x')
   assert.equal(normalizeChange(' openspec//changes/x '), 'openspec/changes/x')

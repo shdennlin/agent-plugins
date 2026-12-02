@@ -286,6 +286,13 @@ function normalizeChange(s) {
   return String(s ?? '').trim().replace(/^(\.\/)+/, '').replace(/\/{2,}/g, '/').replace(/\/+$/, '')
 }
 
+// the identity of a change across its life: the folder name, without the `YYYY-MM-DD-` prefix that archiving adds,
+// so `changes/x` and `changes/archive/2026-12-01-x` are the same change (first-run detection and the quality report join on it)
+function changeId(s) {
+  const last = normalizeChange(s).split('/').pop() || ''
+  return last.replace(/^\d{4}-\d{2}-\d{2}-/, '')
+}
+
 const engineOk = (e) => ENGINES.includes(e) || OTHER_ENGINE.test(e)
 
 function validateHistoryRow(row) {
@@ -337,4 +344,4 @@ function validateVerify(report, mergedIds) {
   return out
 }
 
-module.exports = { REPORT_SCHEMA, SEVERITIES, validateReport, normalizePath, HISTORY_ROW, HISTORY_LOCATION, OUTCOMES, DECIDERS, STANCES, DISPOSITIONS, decisionProblems, ENGINES, validateHistoryRow, normalizeChange, VERIFY_SCHEMA, VERIFY_STATUSES, validateVerify }
+module.exports = { REPORT_SCHEMA, SEVERITIES, validateReport, normalizePath, HISTORY_ROW, HISTORY_LOCATION, OUTCOMES, DECIDERS, STANCES, DISPOSITIONS, decisionProblems, ENGINES, validateHistoryRow, normalizeChange, changeId, VERIFY_SCHEMA, VERIFY_STATUSES, validateVerify }
