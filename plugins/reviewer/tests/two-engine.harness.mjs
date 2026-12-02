@@ -171,8 +171,9 @@ const scenarios = {
   rules: {
     'claude:1': { verdict: 'FAIL', findings: [F('C1','MEDIUM','No non-goals','proposal.md:1',{ category: 'scope', rule: 'proposal-aaaaaa' }),
       F('C2','HIGH','Task 1.1 check cannot fail','tasks.md:10',{ category: 'tasks', rule: 'tasks-dddddd' }),
-      F('C3','HIGH','Task 2.3 only asserts a call','tasks.md:40',{ category: 'tasks', rule: 'tasks-dddddd' })] },
-    'codex:1': { verdict: 'PASS', findings: [] }, 'fix:round1': { applied: [{ index: 1 }, { index: 2 }, { index: 3 }], rejected: [] },
+      F('C3','HIGH','Task 2.3 only asserts a call','tasks.md:40',{ category: 'tasks', rule: '[`tasks-dddddd`]' }),
+      F('C4','HIGH','Task 3.1 has no target','tasks.md:60',{ category: 'tasks', rule: 'tasks-zzzzzz' })] },
+    'codex:1': { verdict: 'PASS', findings: [] }, 'fix:round1': { applied: [{ index: 1 }, { index: 2 }, { index: 3 }, { index: 4 }], rejected: [] },
     'claude:2': { verdict: 'PASS', findings: [] }, 'codex:2': { verdict: 'PASS', findings: [] },
   },
   // several changes in one run: every prompt lists them and asks for `change`; history rows keep it
@@ -537,8 +538,10 @@ if (scenario === 'rules') {
     assert(!/RULE-[A-Z]+/.test(c.prompt.replace(/- \[(proposal|specs|design|tasks)-[a-f]{6}\] RULE-[A-Z]+/g, '')), c.label + ' every rule is printed after its id')
   }
   const r1 = result.history[0].findings
-  assert(r1.length === 3, 'three findings breaking rules stay three rows (got ' + r1.length + ')')
-  assert(r1.filter(f => f.rule === 'tasks-dddddd').length === 2 && r1.some(f => f.rule === 'proposal-aaaaaa'), 'history rows keep the rule id')
+  assert(r1.length === 4, 'four findings stay four rows (got ' + r1.length + ')')
+  assert(r1.filter(f => f.rule === 'tasks-dddddd').length === 2 && r1.some(f => f.rule === 'proposal-aaaaaa'), 'history rows keep the rule id, a bracketed one cleaned')
+  assert(!('rule' in r1.find(f => f.title === 'Task 3.1 has no target')), 'an id this run did not pass is dropped, the finding kept')
+  assert(logs.some(l => /tasks-zzzzzz/.test(l) && /not a rule of this run/.test(l)), 'the dropped id is logged')
 
   const P = l => (calls.find(c => c.label === l) || {}).prompt || ''
   assert(/## Project Rules/.test(P('claude:scope:1')) && P('claude:scope:1').includes('RULE-PROPOSAL') && !P('claude:scope:1').includes('RULE-SPECS'), 'scope angle gets proposal rules only')

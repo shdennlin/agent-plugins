@@ -87,6 +87,17 @@ function normalizeRules(v) {
   return empty
 }
 const RULES = normalizeRules(A.projectRules)
+// A reported rule id, cleaned of the brackets and backticks it is printed with, and kept only when it is one this run passed in:
+// a malformed id would make the log drop the whole row, and an id from nowhere would count a violation of a rule nobody has.
+const KNOWN_RULE_IDS = new Set(RULE_AREAS.flatMap(a => RULES[a].map(r => r.id).filter(Boolean)))
+const ruleSeen = new Set()
+function cleanRule(v) {
+  if (typeof v !== 'string' || !v.trim()) return null
+  const id = v.replace(/[\[\]`\s]/g, '')
+  if (KNOWN_RULE_IDS.has(id)) return id
+  if (!ruleSeen.has(v)) { ruleSeen.add(v); log(`spec-dual: rule ${JSON.stringify(v)} is not a rule of this run; the finding is kept without it`) }
+  return null
+}
 // Rules section for the given areas (in the order given); '' when none of them has a rule.
 function rulesBlock(areas) {
   const present = areas.filter(a => RULES[a] && RULES[a].length)
@@ -392,7 +403,7 @@ const engineTag = (cat, f) => {
 }
 // history v3: every row carries an outcome — open until the fixer applies it (fixed), the human gets it
 // (escalated), or the loop ends with it still open (residual). Rows stay index-aligned with cat.all.
-const historyFinding = (cat, f) => ({ title: f.title, location: f.location, severity: f.severity, category: f.category || '', ...(typeof f.pattern === 'string' && f.pattern ? { pattern: f.pattern } : {}), ...(typeof f.rule === 'string' && f.rule ? { rule: f.rule } : {}), ...(typeof f.change === 'string' && f.change ? { change: f.change } : {}), ...engineTag(cat, f), root: f.root, outcome: 'open' })
+const historyFinding = (cat, f) => ({ title: f.title, location: f.location, severity: f.severity, category: f.category || '', ...(typeof f.pattern === 'string' && f.pattern ? { pattern: f.pattern } : {}), ...(cleanRule(f.rule) ? { rule: cleanRule(f.rule) } : {}), ...(typeof f.change === 'string' && f.change ? { change: f.change } : {}), ...engineTag(cat, f), root: f.root, outcome: 'open' })
 // An escalated row also says why it is in the human's hands (the same disposition its needsHuman entry carries), so the log can pair
 // what the fixer judged with what the human then did. A row that is not escalated carries none.
 const markOutcome = (row, cat, f, outcome) => { const i = cat.all.indexOf(f); if (i !== -1 && row.findings[i]) { row.findings[i].outcome = outcome; if (outcome === 'escalated' && dispositionOf.has(f.root)) row.findings[i].disposition = dispositionOf.get(f.root) } }
