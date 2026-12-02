@@ -66,7 +66,8 @@ function groupsFor(angles) {
 const categoryOf = key => (key === 'composition' ? 'cross-cutting' : key)
 
 // Harvested project rules (reviewer:init -> .claude/reviewer/rules.yaml), parsed to JSON by the skill
-// and passed as args.projectRules = { proposal?, specs?, design?, tasks? } (string[] each).
+// and passed as args.projectRules = { proposal?, specs?, design?, tasks? } (string[] each), plus optional `ids` aligned with them
+// (read-rules.cjs: `<area>-<6 hex>`); a rule with an id is printed after it, and a violation reports it as `rule`.
 // Angle -> artifact area, same table as agents/spec-orchestrator.md; other angles get no rules.
 const RULE_AREAS = ['proposal', 'specs', 'design', 'tasks']
 const RULE_AREA = { scope: 'proposal', completeness: 'specs', design: 'design', tasks: 'tasks' }
@@ -77,18 +78,37 @@ function normalizeRules(v) {
     log('spec-dual: args.projectRules ignored (expected an object of string arrays keyed by proposal/specs/design/tasks)')
     return empty
   }
-  for (const a of RULE_AREAS) empty[a] = Array.isArray(v[a]) ? v[a].filter(r => typeof r === 'string' && r.trim()).map(r => r.trim()) : []
+  const ids = v.ids && typeof v.ids === 'object' ? v.ids : {}
+  const ID = /^(proposal|specs|design|tasks)-[0-9a-f]{6}$/
+  for (const a of RULE_AREAS) {
+    const list = Array.isArray(v[a]) ? v[a] : [], idl = Array.isArray(ids[a]) ? ids[a] : []
+    empty[a] = list.map((r, i) => ({ text: typeof r === 'string' ? r.trim() : '', id: typeof idl[i] === 'string' && ID.test(idl[i]) ? idl[i] : null })).filter(r => r.text)
+  }
   return empty
 }
 const RULES = normalizeRules(A.projectRules)
+// A reported rule id, cleaned of the brackets and backticks it is printed with, and kept only when it is one this run passed in:
+// a malformed id would make the log drop the whole row, and an id from nowhere would count a violation of a rule nobody has.
+const KNOWN_RULE_IDS = new Set(RULE_AREAS.flatMap(a => RULES[a].map(r => r.id).filter(Boolean)))
+const ruleSeen = new Set()
+function cleanRule(v) {
+  if (typeof v !== 'string' || !v.trim()) return null
+  const id = v.replace(/[\[\]`\s]/g, '')
+  if (KNOWN_RULE_IDS.has(id)) return id
+  if (!ruleSeen.has(v)) { ruleSeen.add(v); log(`spec-dual: rule ${JSON.stringify(v)} is not a rule of this run; the finding is kept without it`) }
+  return null
+}
 // Rules section for the given areas (in the order given); '' when none of them has a rule.
 function rulesBlock(areas) {
   const present = areas.filter(a => RULES[a] && RULES[a].length)
   if (!present.length) return ''
+  const line = r => `- ${r.id ? `[${r.id}] ` : ''}${r.text}`
   const body = present.length === 1
-    ? RULES[present[0]].map(r => `- ${r}`).join('\n')
-    : present.map(a => `### ${a}\n` + RULES[a].map(r => `- ${r}`).join('\n')).join('\n')
-  return `\n\n## Project Rules (additional criteria — treat violations as findings)\n${body}\n\nWhen a finding is a violation of one of these rules, set its \`pattern\` to that rule's first eight words, verbatim, so both engines' reports of the same rule fold into one row.\n`
+    ? RULES[present[0]].map(line).join('\n')
+    : present.map(a => `### ${a}\n` + RULES[a].map(line).join('\n')).join('\n')
+  const withIds = present.some(a => RULES[a].some(r => r.id))
+  return `\n\n## Project Rules (additional criteria — treat violations as findings)\n${body}\n` +
+    (withIds ? `\nWhen a finding violates one of these rules, set its \`rule\` to that rule's id (the bracketed code before it, e.g. \`tasks-3f2a1c\`). Keep \`pattern\` for the literal phrase from the spec text, never the rule's words: two places that break one rule are two findings.\n` : '')
 }
 
 const SEVS = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']
@@ -117,6 +137,10 @@ const FINDINGS = {
         // optional: the shortest literal phrase from the spec text that identifies the defect; the
         // command folds rows sharing it before logging (same key as the result merge)
         pattern:  { type: 'string' },
+        // optional: the id of the project rule this finding violates, copied from the bracketed code in Project Rules
+        rule:     { type: 'string' },
+        // set when the run covers several changes: the change folder this finding is about
+        change:   { type: 'string' },
         // Set when this finding is the SAME concern as a prior-round finding listed in the
         // prompt (by the script-assigned id, e.g. "R1-3"), even if reworded or evolved by a fix.
         priorId:  { type: 'string' },
@@ -220,9 +244,17 @@ const LOCATION_RULE =
   '`<file>:<symbol>` or `<file> §<heading>` (the path as given in the spec folder, e.g. `design.md §Rollback`, `tasks.md:12`). ' +
   'A finding that spans files names the primary one here and the others in `rationale`. ' +
   'Set `pattern` to the shortest literal phrase from the spec text that identifies the defect.\n'
+// A run over several changes (args.change holds them space-separated): every finding names the change it is about, so Step 6 can
+// file it under that change instead of the first one.
+const CHANGES = String(CHANGE ?? '').trim().split(/\s+/).filter(Boolean)
+const CHANGES_RULE = CHANGES.length > 1
+  ? `\n\n## Several changes\nThis review covers ${CHANGES.length} changes: ${CHANGES.map(c => `\`${c}\``).join(', ')}. ` +
+    'Set each finding\'s `change` to the one change folder it is about, copied exactly from that list, and keep the change folder at the start of `location` ' +
+    '(e.g. `02-deploy-env-script/design.md §Goals`), so two changes\' files of the same name never look like one.\n'
+  : ''
 const promptTail = engine =>
   (CONTEXT ? `\n\n## Codebase context\n${CONTEXT}\n` : '') +
-  LOCATION_RULE +
+  LOCATION_RULE + CHANGES_RULE +
   ledgerBlock(false) +
   `\n(Engine: ${engine}.)`
 // Codex engine and the legacy single-agent Claude path: every angle in one prompt.
@@ -371,8 +403,10 @@ const engineTag = (cat, f) => {
 }
 // history v3: every row carries an outcome — open until the fixer applies it (fixed), the human gets it
 // (escalated), or the loop ends with it still open (residual). Rows stay index-aligned with cat.all.
-const historyFinding = (cat, f) => ({ title: f.title, location: f.location, severity: f.severity, category: f.category || '', ...(typeof f.pattern === 'string' && f.pattern ? { pattern: f.pattern } : {}), ...engineTag(cat, f), root: f.root, outcome: 'open' })
-const markOutcome = (row, cat, f, outcome) => { const i = cat.all.indexOf(f); if (i !== -1 && row.findings[i]) row.findings[i].outcome = outcome }
+const historyFinding = (cat, f) => ({ title: f.title, location: f.location, severity: f.severity, category: f.category || '', ...(typeof f.pattern === 'string' && f.pattern ? { pattern: f.pattern } : {}), ...(cleanRule(f.rule) ? { rule: cleanRule(f.rule) } : {}), ...(typeof f.change === 'string' && f.change ? { change: f.change } : {}), ...engineTag(cat, f), root: f.root, outcome: 'open' })
+// An escalated row also says why it is in the human's hands (the same disposition its needsHuman entry carries), so the log can pair
+// what the fixer judged with what the human then did. A row that is not escalated carries none.
+const markOutcome = (row, cat, f, outcome) => { const i = cat.all.indexOf(f); if (i !== -1 && row.findings[i]) { row.findings[i].outcome = outcome; if (outcome === 'escalated' && dispositionOf.has(f.root)) row.findings[i].disposition = dispositionOf.get(f.root) } }
 const markFixResult = (row, cat, ordered, fixResult) => {
   if (!fixResult || fixResult.down || fixResult.suspect) return
   for (const a of fixResult.applied || []) { const f = ordered[Number(a.index) - 1]; if (f) markOutcome(row, cat, f, 'fixed') }
@@ -474,6 +508,7 @@ function escalateRejected(fixResult, ordered, cat) {
     if (!f) { log(`fixer rejected index ${rej.index} which is out of range — ignored`); continue }
     if (escalated.has(f.root)) continue
     escalated.add(f.root)
+    dispositionOf.set(f.root, rej.disposition)
     // A restatement of something already in the human's hands: silence this root so the stale
     // tracker stops counting it, but do NOT add a second copy to needsHuman.
     if (rej.disposition === 'already-escalated') { setStatus(f.root, 'rejected:already-escalated', rej.reason || ''); continue }
@@ -503,6 +538,7 @@ function escalateRejected(fixResult, ordered, cat) {
       if (!f) continue
       if (escalated.has(f.root)) continue
       escalated.add(f.root)
+      dispositionOf.set(f.root, 'gate-regression')
       const reason = b.detail || g.detail || 'fix regressed the project gate'
       setStatus(f.root, 'gate-regression', reason)
       needsHuman.push({ id: f.root, severity: f.severity, title: f.title, location: f.location, rationale: f.rationale || '',
@@ -518,6 +554,7 @@ const history = []
 const survival = new Map()    // root id -> consecutive rounds the blocker chain has persisted
 const escalated = new Set()   // root ids already moved to needsHuman (don't re-fix or re-escalate)
 const needsHuman = []         // findings the fixer can't resolve -> returned for human judgement
+const dispositionOf = new Map()   // root id -> the disposition it was escalated with (read by markOutcome)
 let round = 1, cleared = null
 let fixRounds = 0             // fix passes actually run (the loop may exit before fixing)
 let fixerDownRounds = 0       // fix passes where the fixer agent died (nothing applied)
@@ -564,6 +601,7 @@ while (round <= MAX_ROUNDS + 1) {
   for (const f of stale) {
     staleRows.push(f)
     escalated.add(f.root)
+    dispositionOf.set(f.root, 'stale')
     const reason = fixRounds > 0
       ? `survived ${STALE} consecutive review rounds despite fixes`
       : `survived ${STALE} consecutive review rounds (no fix pass ran — see history.fixerDown)`
@@ -581,7 +619,9 @@ while (round <= MAX_ROUNDS + 1) {
       `fresh=${fresh.length} linked=${linked} escalated=${escalated.size}` +
       (down.length ? ` | ⚠️ ENGINE DOWN: ${down.join('+')} — NOT a clean review` : ''))
   history.push({ round, counts: fmtCounts(cat.all), blockers: cat.blockers.length,
-                 findings: cat.all.map(f => historyFinding(cat, f)),
+                 // round 1 keeps the reviewer's rationale on HIGH and CRITICAL findings (at most 600 chars): Step 6 shows it when it asks the
+                 // user to label a sample real or not, since the fixer has rewritten the text by then. It is never logged to history.
+                 findings: cat.all.map(f => ({ ...historyFinding(cat, f), ...(round === 1 && ['HIGH', 'CRITICAL'].includes(f.severity) && typeof f.rationale === 'string' && f.rationale.trim() ? { rationale: f.rationale.trim().slice(0, 600) } : {}) })),
                  // intersection = findings BOTH engines reported (by key). ~0 is normal with independent
                  // engines and means every blocker is single-engine; surfaced so the consumer can weigh it.
                  intersection: cat.both.length, claudeOnly: cat.onlyClaude.length, codexOnly: cat.onlyCodex.length,

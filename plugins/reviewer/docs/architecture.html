@@ -596,6 +596,9 @@
           <tr><td><code>pattern</code></td><td>最短識別構造的字面或 null</td><td>reviewer 給，merge 用來 fold</td></tr>
           <tr><td><code>locations[]</code></td><td><code>{path, line?, endLine?, symbol?, section?, raw?}</code></td><td>parseLocation：<code>a.py:12</code>、<code>a.py:12-20</code>、<code>a.py:fn</code>、<code>design.md §3</code></td></tr>
           <tr><td><code>outcome</code></td><td>open · fixed · escalated · dismissed · accepted · residual · unknown</td><td>fixer 的 FIXER-RESULT → outcomes.json；查證員 refuted → dismissed；遷移列 = unknown；spec-dual 的 Step 5 答案由 <code>apply-answers.cjs</code> 在記錄前結算;舊列與其他指令的列,人裁完用 <code>settle-findings.cjs</code> 改 escalated</td></tr>
+          <tr><td><code>note</code></td><td>一行,最多 200 字(選填)</td><td>做這個決定的理由;作者就是 <code>decided_by</code> 那一方。人推翻推薦時必填</td></tr>
+          <tr><td><code>decided_by</code></td><td>human · assistant(選填)</td><td>誰選了結果。只在被 Step 5 答案結清的列(fixed、accepted、dismissed);workflow 自己處理的列沒有這個欄位。答案缺少它就是格式錯誤:只有那個答案被拒絕(它的列維持 escalated),其他答案照常套用。<code>accepted</code> 一定是 human:助理不能替使用者接受,程式會拒絕</td></tr>
+          <tr><td><code>stance</code></td><td>agreed · deferred · overrode(選填)</td><td>只在 <code>decided_by = human</code> 時有:agreed = 選了助理標 (Recommended) 的選項(人看過、同意);deferred = 選了固定的「我判斷不了,照你的推薦」(人判斷不了,不能當作建議正確的證據);overrode = 選了別的或自己輸入,要有 note;助理自己決定的列不帶</td></tr>
         </table>
       </div>
       <div>
@@ -647,10 +650,10 @@
       <tr><td><code>setup-spec-review.sh</code></td><td>路徑下所有 .md（排序去重，`..` 與 repo root 都解乾淨）→ manifest.mode spec</td><td>spec-orchestrator 每輪</td></tr>
       <tr><td><code>merge-findings.cjs</code></td><td>run_dir → merged.json（issue 帶編號）；<code>--apply-verify</code> 折入 verify/*.json；<code>--log-script</code>、<code>--outcomes</code> 寫 history；<code>--parse-fixer</code> 解 FIXER-RESULT</td><td>兩個 orchestrator、result 的 -c 路線</td></tr>
       <tr><td><code>settle-findings.cjs</code></td><td><code>--run-id|--change [--title] --list</code> 列出；<code>--set fixed|dismissed|accepted|residual</code> 就地改 escalated/open 列的 outcome；多筆要 <code>--all-matching</code>；<code>--dry-run</code></td><td>你，人裁決後</td></tr>
-      <tr><td><code>apply-answers.cjs</code></td><td>workflow history + 你在 Step 5 的答案(依 root)→ 結算各輪的 escalated/open 列:fix→fixed、accept→accepted、defer 不動;對不到列的 id(例如 gate:…)列在 unmatched,不中斷其他答案</td><td>finish-spec-dual</td></tr>
-      <tr><td><code>record-run.cjs</code></td><td>一次 run 一列 → <code>runs.jsonl</code>(輪數、是否 ready、停止原因、答案數、引擎掉線;token、時間、agent 數讀執行環境的 <code>wf_*.json</code>,找不到就是 null)</td><td>finish-spec-dual</td></tr>
-      <tr><td><code>finish-spec-dual.cjs</code></td><td>Step 6 一次呼叫:apply-answers → 每輪 fold → log(帶同一個 run id)→ record-run;失敗的一步會回報,不會讓其他步驟停下</td><td>spec-dual command</td></tr>
-      <tr><td><code>fold-findings.cjs</code></td><td>findings 陣列 → 每缺陷一列（union engines，escalated 優先）</td><td>spec-dual command</td></tr>
+      <tr><td><code>apply-answers.cjs</code></td><td>workflow history + 你在 Step 5 的答案(依 root;每個答案要帶 decided_by,人可帶 stance:agreed / deferred / overrode,overrode 要 note)→ 結算各輪的 escalated/open 列並把這些欄位寫上去:fix→fixed、accept→accepted、dismiss→dismissed(accept 和 dismiss 只有人能下,助理記的會被拒絕)、defer 不動也不記(同一個 id 有多筆答案時最後一筆生效);另外檢查並整理 questions,壞的題目單獨拒絕;人答的 stance 要和題目記的 chosen 一致(標 (Recommended) 的 → agreed、「我判斷不了」→ deferred、其他或自己打的字 → overrode),不一致就拒絕那個答案;對不到列的 id(例如 gate:…)列在 unmatched,不中斷其他答案</td><td>finish-spec-dual</td></tr>
+      <tr><td><code>record-run.cjs</code></td><td>一次 run 一列 → <code>runs.jsonl</code>(輪數、是否 ready、停止原因、答案數、引擎掉線、跑的外掛版本 <code>plugin_version</code> 和起點 <code>head</code>;token、時間、agent 數讀執行環境的 <code>wf_*.json</code>,找不到就是 null)</td><td>finish-spec-dual</td></tr>
+      <tr><td><code>finish-spec-dual.cjs</code></td><td>Step 6 一次呼叫:apply-answers → 每輪 fold → log(帶同一個 run id)→ record-run → 最後把 Step 5 問過的題目寫進 <code>questions.jsonl</code>(一題一列:題目 id、第幾題 <code>seq</code>、第幾次呼叫 <code>call</code>、題目文字、選項、你選的、涵蓋的 finding id、改了幾列);失敗的一步會回報,不會讓其他步驟停下</td><td>spec-dual command</td></tr>
+      <tr><td><code>fold-findings.cjs</code></td><td>findings 陣列 → 每缺陷一列（union engines，escalated 優先;合併的成員各自的 root 收成排序後的 <code>roots</code> 清單,log 時存進 history,用來對回題目的 ids;成員的 fixer <code>disposition</code> 都一樣才留,不一樣就不記）</td><td>spec-dual command</td></tr>
       <tr><td><code>log-findings.cjs</code></td><td>列陣列 → 補齊 v3、解析 locations、套 outcome、逐列驗證、附加到 history</td><td>merge、spec-dual command、result -c 手寫列</td></tr>
       <tr><td><code>migrate-history.cjs</code></td><td>v1/v2 → v3，<code>--dry-run</code>、<code>.pre-v3.bak</code>、unmigratable 保留原文</td><td>你，手動</td></tr>
     </table>

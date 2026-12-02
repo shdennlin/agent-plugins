@@ -117,6 +117,41 @@ test('note: a note over 200 characters or not a string makes that row invalid, n
   assert.equal(rows(history).length, 1); assert.equal(rows(history)[0].title, 'ok')
   assert.match(r.stderr + r.stdout, /note/)
 })
+test('decided_by goes into the row as given; a row without it has no such key', () => {
+  const { dir, history } = repo()
+  const r = run(CJS, ['--change', 'x', '--source', 'spec-dual'], JSON.stringify([
+    good({ title: 'A', outcome: 'accepted', decided_by: 'human' }),
+    good({ title: 'B', outcome: 'fixed', decided_by: 'human', note: 'a total bound is cheaper than per-field caps' }),
+    good({ title: 'C', outcome: 'fixed', decided_by: 'assistant' }),
+    good({ title: 'D', outcome: 'fixed', decided_by: null }),
+    good({ title: 'E', outcome: 'fixed' }),
+  ]), dir)
+  assert.equal(r.status, 0, r.stderr)
+  const [a, b, c, d, e] = rows(history)
+  assert.equal(a.decided_by, 'human')
+  assert.equal(b.note, 'a total bound is cheaper than per-field caps')
+  assert.equal(c.decided_by, 'assistant')
+  for (const x of [d, e]) assert.ok(!('decided_by' in x), 'null or missing writes no key, so a workflow row keeps the shape of every older row')
+})
+test('a row whose decision fields break the rules is invalid, named and dropped like any invalid row: bad decider, decision on an unsettled row, an assistant that accepts', () => {
+  const { dir, history } = repo()
+  const r = run(CJS, ['--change', 'x', '--source', 'spec-dual'], JSON.stringify([
+    good({ title: 'ok', outcome: 'accepted', decided_by: 'human' }),
+    good({ title: 'bad-decider', outcome: 'accepted', decided_by: 'owner' }),
+    good({ title: 'unsettled', outcome: 'escalated', decided_by: 'human' }),
+    good({ title: 'assistant-accepted', outcome: 'accepted', decided_by: 'assistant' }),
+  ]), dir)
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(rows(history).map((x) => x.title), ['ok'])
+  const msg = r.stderr + r.stdout
+  for (const f of ['decided_by']) assert.match(msg, new RegExp(f))
+  // rejected rows are named by their position in the batch (row 0 is the valid one)
+  for (const [i, field] of [[1, 'decided_by'], [2, 'decided_by'], [3, 'decided_by']]) assert.match(msg, new RegExp(`row ${i} rejected: ${field}`))
+})
+test('the usage text documents decided_by next to note', () => {
+  const r = run(CJS, ['--help'], '', process.cwd())
+  assert.match(r.stdout + r.stderr, /decided_by/)
+})
 test('--run-id must carry a value: an empty or missing one is an error, never a row with run_id ""', () => {
   const { dir, history } = repo()
   for (const args of [['--run-id', ''], ['--run-id', '   '], ['--run-id']]) {
@@ -126,4 +161,98 @@ test('--run-id must carry a value: an empty or missing one is an error, never a 
   assert.ok(!fs.existsSync(history), 'nothing was written')
   const ok = run(CJS, ['--change', 'x', '--source', 'spec-dual', '--run-id', 'wf_ok-1'], JSON.stringify([good()]), dir)
   assert.equal(ok.status, 0, ok.stderr); assert.equal(rows(history)[0].run_id, 'wf_ok-1')
+})
+
+test('stance goes into the row as given (agreed, deferred, overrode with its note); null or missing writes no key', () => {
+  const { dir, history } = repo()
+  const r = run(CJS, ['--change', 'x', '--source', 'spec-dual'], JSON.stringify([
+    good({ title: 'A', outcome: 'accepted', decided_by: 'human', stance: 'agreed' }),
+    good({ title: 'B', outcome: 'fixed', decided_by: 'human', stance: 'deferred' }),
+    good({ title: 'C', outcome: 'fixed', decided_by: 'human', stance: 'overrode', note: 'chose: the other option' }),
+    good({ title: 'D', outcome: 'fixed', decided_by: 'human', stance: null }),
+    good({ title: 'E', outcome: 'fixed', decided_by: 'assistant' }),
+  ]), dir)
+  assert.equal(r.status, 0, r.stderr)
+  const [a, b, c, d, e] = rows(history)
+  assert.deepEqual([a.stance, b.stance, c.stance, c.note], ['agreed', 'deferred', 'overrode', 'chose: the other option'])
+  assert.ok(!('stance' in d) && !('stance' in e), 'null or missing writes no key')
+})
+test('a stance that breaks the rules makes that row invalid, named by position: a wrong value, an assistant with a stance, an override without a note', () => {
+  const { dir, history } = repo()
+  const r = run(CJS, ['--change', 'x', '--source', 'spec-dual'], JSON.stringify([
+    good({ title: 'ok', outcome: 'fixed', decided_by: 'human', stance: 'agreed' }),
+    good({ title: 'bad-value', outcome: 'fixed', decided_by: 'human', stance: 'followed' }),
+    good({ title: 'assistant-stance', outcome: 'fixed', decided_by: 'assistant', stance: 'agreed' }),
+    good({ title: 'override-no-note', outcome: 'fixed', decided_by: 'human', stance: 'overrode' }),
+  ]), dir)
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(rows(history).map((x) => x.title), ['ok'])
+  for (const [i, field] of [[1, 'stance'], [2, 'stance'], [3, 'note']]) assert.match(r.stderr + r.stdout, new RegExp(`row ${i} rejected: ${field}`))
+})
+test('the usage text documents stance', () => {
+  const r = run(CJS, ['--help'], '', process.cwd())
+  assert.match(r.stdout + r.stderr, /stance/); assert.match(r.stdout + r.stderr, /deferred/)
+})
+
+test('a row that still carries the old followed_recommendation does not get it written: only the fields a row is built from reach history.jsonl', () => {
+  const { dir, history } = repo()
+  const r = run(CJS, ['--change', 'x', '--source', 'spec-dual'], JSON.stringify([good({ title: 'A', outcome: 'fixed', decided_by: 'human', stance: 'agreed', followed_recommendation: true })]), dir)
+  assert.equal(r.status, 0, r.stderr)
+  const [a] = rows(history)
+  assert.ok(!('followed_recommendation' in a)); assert.equal(a.stance, 'agreed')
+})
+
+// --- roots: the workflow's finding ids, kept so a question's ids can be joined to the rows it settled
+test('a finding\'s root is logged as roots (a list), never as root; roots and root are united, sorted and de-duplicated; none writes no key', () => {
+  const { dir, history } = repo()
+  const r = run(CJS, ['--change', 'x', '--source', 'spec-dual', '--round', '1', '--run-id', 'r1'], JSON.stringify([
+    good({ title: 'A', root: 'R1-4' }),
+    good({ title: 'B', roots: ['R1-7', 'R1-4'], root: 'R1-4' }),
+    good({ title: 'C' }),
+    good({ title: 'D', root: '  ' }),
+    good({ title: 'E', root: null, roots: null }),
+  ]), dir)
+  assert.equal(r.status, 0, r.stderr)
+  const rs = rows(history)
+  assert.deepEqual(rs[0].roots, ['R1-4']); assert.ok(!('root' in rs[0]))
+  assert.deepEqual(rs[1].roots, ['R1-4', 'R1-7']); assert.ok(!('root' in rs[1]))
+  for (const i of [2, 3, 4]) assert.ok(!('roots' in rs[i]), `row ${i} has no root, so no roots key`)
+})
+
+test('a wrong roots value makes the batch invalid and names the field', () => {
+  const { dir, history } = repo()
+  for (const bad of ['R1-4', [7]]) {
+    const r = run(CJS, ['--change', 'x', '--source', 'spec-dual', '--round', '1'], JSON.stringify([good({ roots: bad })]), dir)
+    assert.notEqual(r.status, 0, JSON.stringify(bad)); assert.match(r.stderr, /roots/, JSON.stringify(bad))
+  }
+  assert.ok(!fs.existsSync(history), 'nothing written')
+  const blank = run(CJS, ['--change', 'x', '--source', 'spec-dual', '--round', '1'], JSON.stringify([good({ roots: [''] })]), dir)
+  assert.equal(blank.status, 0, 'a blank id is no id: ignored like a blank root')
+  assert.ok(!('roots' in rows(history)[0]))
+})
+
+// --- disposition: the fixer's judgement on a finding, written on the row as given
+test('disposition goes into the row as given; null or missing writes no key; a value outside the vocabulary rejects the batch and names the field', () => {
+  const { dir, history } = repo()
+  const r = run(CJS, ['--change', 'x', '--source', 'spec-dual', '--round', '1', '--run-id', 'r1'], JSON.stringify([
+    good({ title: 'A', outcome: 'escalated', disposition: 'bogus' }), good({ title: 'B', outcome: 'fixed', disposition: 'out-of-scope' }),
+    good({ title: 'C' }), good({ title: 'D', disposition: null }),
+  ]), dir)
+  assert.equal(r.status, 0, r.stderr)
+  const rs = rows(history)
+  assert.deepEqual([rs[0].disposition, rs[1].disposition], ['bogus', 'out-of-scope'])
+  assert.ok(!('disposition' in rs[2]) && !('disposition' in rs[3]))
+  const bad = run(CJS, ['--change', 'y', '--source', 'spec-dual', '--round', '1'], JSON.stringify([good({ disposition: 'maybe' })]), dir)
+  assert.notEqual(bad.status, 0); assert.match(bad.stderr, /disposition/)
+})
+
+test('a finding that names a violated project rule keeps it as rule_id; a malformed id is named and dropped', () => {
+  const { dir, history } = repo()
+  const r = run(CJS, ['--change', 'openspec/changes/x', '--source', 'spec-dual', '--round', '1', '--run-id', 'r1'],
+    JSON.stringify([good({ rule: 'tasks-3f2a1c' }), good({ title: 'u' }), good({ title: 'w', rule: 'not an id' })]), dir)
+  const rs = rows(history)
+  assert.equal(rs.length, 2, r.stderr)
+  assert.equal(rs[0].rule_id, 'tasks-3f2a1c')
+  assert.equal('rule_id' in rs[1], false)
+  assert.match(r.stderr, /rule_id/)
 })

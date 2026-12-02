@@ -63,8 +63,29 @@ function foldFindings(findings) {
     const locations = [...new Set(g.map((f) => locKey(f.location)).filter(Boolean))]
     // history vocabulary: agreement is the engines list and `engine` is the primary (claude when it raised it)
     const entry = { ...worst, engines, engine: engines.includes('claude') ? 'claude' : engines[0] }
+    // every member's root, as one sorted list (the row stands for all of them); the single `root` of the worst member is not kept
+    const roots = [...new Set(g.flatMap((f) => [f.root, ...(Array.isArray(f.roots) ? f.roots : [])]).filter((x) => typeof x === 'string' && x))].sort()
+    delete entry.root; delete entry.roots
+    if (roots.length) entry.roots = roots
+    // the fixer's disposition: one distinct value among the members is the row's; members that disagree leave the row with none (as a conflicting decision does)
+    const dsp = [...new Set(g.map((f) => f.disposition).filter((d) => typeof d === 'string' && d))]
+    delete entry.disposition
+    if (dsp.length === 1) entry.disposition = dsp[0]
     const outcome = outcomeOf(g, worst)
     if (outcome) entry.outcome = outcome
+    // decided_by, stance and note explain the outcome of the member they came from, not the worst member's
+    // severity. So only the members that share the row's outcome speak for it: one distinct decision among them is the row's (whatever
+    // their order); two that disagree (an assistant and a human, or two different stances: agreed against deferred is different evidence) leave the row with
+    // no decision at all, since either one alone would mislabel it; an escalated member overriding the outcome leaves none either.
+    delete entry.decided_by; delete entry.stance; delete entry.note
+    const decided = g.filter((f) => f.outcome === entry.outcome && f.decided_by !== undefined)
+    if (decided.length && new Set(decided.map((f) => `${f.decided_by}|${f.stance}`)).size === 1) {
+      const d = decided.includes(worst) ? worst : decided[0]
+      entry.decided_by = d.decided_by
+      if (d.stance !== undefined) entry.stance = d.stance
+      if (d.note !== undefined) entry.note = d.note
+    }
+    if (!entry.rule) { const withR = g.find((f) => typeof f.rule === 'string' && f.rule); if (withR) entry.rule = withR.rule }
     if (!entry.pattern) { const withP = g.find((f) => typeof f.pattern === 'string' && f.pattern); if (withP) entry.pattern = withP.pattern }
     if (locations.length > 1) entry.locations = locations
     if (g.length > 1) entry.folded = g.length - 1

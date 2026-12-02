@@ -31,7 +31,7 @@ The prompt provides these parameters:
 - **review_angles**: the full content of review-angles.yaml (spec section)
 - **plugin_root**: absolute path of the reviewer plugin (holds `scripts/`, `templates/`)
 - **log_script_path**: absolute path to `scripts/log-findings.cjs` (optional; skip logging if absent)
-- **project_rules**: JSON `{ source, proposal[], specs[], design[], tasks[] }` printed by `scripts/read-rules.cjs` (optional, may be empty) — artifact-keyed lists of extra review criteria
+- **project_rules**: JSON `{ source, proposal[], specs[], design[], tasks[], ids{} }` printed by `scripts/read-rules.cjs` (optional, may be empty) — artifact-keyed lists of extra review criteria
 - **working_directory**: the directory the command runs in (inside the repository)
 
 ## Main Loop
@@ -76,7 +76,7 @@ For each angle, spawn an Agent **in parallel** (include all Agent calls in a sin
 Agent tool:
   subagent_type: "reviewer:spec-reviewer"
   description: "Spec review — {angle label}"
-  prompt: <the brief: read `{plugin_root}/templates/spec-angle-prompt.md`, replace every `{placeholder}` — {angle_label}, {angle_focus} (the angle's `focus:` text), {angle_key} (lowercase key, what the sub-agent reports as `angle`), {run_dir}, {file_list} (the manifest's files, one path per line), {working_directory}, {codebase_context} ("No codebase context available." when empty), {project_rules} (the rules matching this angle's artifact area: scope→proposal, completeness→specs, design→design, tasks→tasks, as a bulleted list; "None." when project_rules is empty or has no matching key) — and pass the result verbatim>
+  prompt: <the brief: read `{plugin_root}/templates/spec-angle-prompt.md`, replace every `{placeholder}` — {angle_label}, {angle_focus} (the angle's `focus:` text), {angle_key} (lowercase key, what the sub-agent reports as `angle`), {run_dir}, {file_list} (the manifest's files, one path per line), {working_directory}, {codebase_context} ("No codebase context available." when empty), {project_rules} (the rules matching this angle's artifact area: scope→proposal, completeness→specs, design→design, tasks→tasks, as a bulleted list, each line `- [<id>] <rule>` with the id at the same position in `project_rules.ids.<area>`; "None." when project_rules is empty or has no matching key) — and pass the result verbatim>
 ```
 
 The orchestrator never parses the sub-agents' summaries; the reports live in `{run_dir}`.

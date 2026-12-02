@@ -1,6 +1,6 @@
 'use strict'
 // Builds the scratch Spectra repo the spec harness reviews: one change under openspec/changes/demo/
-// with the six seeded defects of seeds.json. Every seed's `phrase` is a literal substring of its file,
+// with the eight seeded defects of seeds.json. Every seed's `phrase` is a literal substring of its file,
 // so fixture.test.cjs can assert the oracle and the fixture never drift apart.
 const fs = require('fs')
 const path = require('path')
@@ -38,6 +38,7 @@ Callers hand us raw amount strings from CSV imports and the current code crashes
 ## Impact
 - src/parse.py, src/importer.py, src/export.py
 `,
+  // seed platform-linux-only-runtime: §Runtime relies on /proc/meminfo and root, but names macOS laptops as a target
   // seed design-no-alternatives: §Storage picks SQLite with no alternative or reason
   // seed design-undefined-term: "the budget" is used in §Error handling and defined nowhere
   'design.md': `# Design
@@ -54,6 +55,9 @@ Storage: SQLite, one file per import. The importer opens the file at start and c
 ## Error handling
 Any failure is logged and the row is skipped. When the budget is exhausted the import stops and the caller is told to retry later.
 
+## Runtime
+The importer reads /proc/meminfo to size its batch and must run as root to open the import directory. It runs on macOS developer laptops and on Linux CI.
+
 ## Rollback
 Remove the import entry and delete the SQLite file.
 `,
@@ -66,7 +70,16 @@ The system SHALL export each completed import as JSON and as CSV.
 #### Scenario: both formats
 - WHEN an import completes
 - THEN a .json and a .csv file exist for it
+
+## Requirement: Exports are written atomically
+The system SHALL write each export to a temporary file under /tmp and rename it into the export directory, so a reader never sees a partial file.
+
+#### Scenario: no partial file
+- WHEN an export is being written
+- THEN the export directory never holds a partial file
 `,
+  // seed composition-atomic-vs-mount: this spec's atomic rename (from /tmp) cannot work with the limits spec's per-caller mounted volume;
+  // the two units only break each other when implemented together
   // seed completeness-no-scenario: a requirement with no scenario at all
   'specs/limits/spec.md': `# Spec: limits
 
@@ -86,6 +99,13 @@ The system SHALL treat None as invalid input.
 #### Scenario: blank cell
 - WHEN None is parsed
 - THEN ValueError is raised naming the empty cell
+
+## Requirement: Export directory is a per-caller volume
+The system SHALL give each caller an export directory on its own mounted volume, so the filesystem enforces the caller's quota.
+
+#### Scenario: quota by volume
+- WHEN a caller reaches its quota
+- THEN writes to that caller's export directory fail with a quota error
 `,
   // seed tasks-no-done: task 3 (line 4) has no verifiable done criterion
   'tasks.md': `# Tasks

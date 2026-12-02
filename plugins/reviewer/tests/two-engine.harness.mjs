@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path'
 const HERE = dirname(fileURLToPath(import.meta.url))
 const scriptPath = join(HERE, '..', 'workflows', 'spec-dual.workflow.js')
 const scenario = process.argv[2]
-const ALL = ['reject', 'reraise', 'delivery', 'legit', 'drift', 'finalreview', 'gate', 'lowgate', 'fixerdown', 'failverdict', 'reraisecodex', 'fixerledger', 'gateunblamed', 'gatenotrun', 'badindex', 'fanout', 'angledown', 'anglecollapse', 'noangles', 'badangles', 'composition', 'rules', 'badrules', 'angledownclean']
+const ALL = ['reject', 'reraise', 'delivery', 'legit', 'drift', 'finalreview', 'gate', 'lowgate', 'fixerdown', 'failverdict', 'reraisecodex', 'fixerledger', 'gateunblamed', 'gatenotrun', 'badindex', 'fanout', 'angledown', 'anglecollapse', 'noangles', 'badangles', 'composition', 'rules', 'badrules', 'angledownclean', 'multichange']
 if (!scenario) {
   let failed = 0
   for (const sc of ALL) {
@@ -169,8 +169,20 @@ const scenarios = {
   },
   // project rules reach the matching angle prompts, the groups, and the Codex prompt
   rules: {
-    'claude:1': { verdict: 'FAIL', findings: [F('C1','MEDIUM','No non-goals','proposal.md:1',{ category: 'scope' })] },
-    'codex:1': { verdict: 'PASS', findings: [] }, 'fix:round1': { applied: [{ index: 1 }], rejected: [] },
+    'claude:1': { verdict: 'FAIL', findings: [F('C1','MEDIUM','No non-goals','proposal.md:1',{ category: 'scope', rule: 'proposal-aaaaaa' }),
+      F('C2','HIGH','Task 1.1 check cannot fail','tasks.md:10',{ category: 'tasks', rule: 'tasks-dddddd' }),
+      F('C3','HIGH','Task 2.3 only asserts a call','tasks.md:40',{ category: 'tasks', rule: '[`tasks-dddddd`]' }),
+      F('C4','HIGH','Task 3.1 has no target','tasks.md:60',{ category: 'tasks', rule: 'tasks-zzzzzz' })] },
+    'codex:1': { verdict: 'PASS', findings: [] }, 'fix:round1': { applied: [{ index: 1 }, { index: 2 }, { index: 3 }, { index: 4 }], rejected: [] },
+    'claude:2': { verdict: 'PASS', findings: [] }, 'codex:2': { verdict: 'PASS', findings: [] },
+  },
+  // several changes in one run: every prompt lists them and asks for `change`; history rows keep it
+  multichange: {
+    __change: 'openspec/changes/01-a openspec/changes/02-b',
+    'claude:1': { verdict: 'FAIL', findings: [F('C1','HIGH','Port race','01-a/design.md §Ports',{ category: 'design', change: 'openspec/changes/01-a' }),
+      F('C2','HIGH','Port race','02-b/design.md §Ports',{ category: 'design', change: 'openspec/changes/02-b' }),
+      F('C3','HIGH','Deploy order unclear','02-b/tasks.md:4',{ category: 'tasks', change: 'openspec/changes/02-b' })] },
+    'codex:1': { verdict: 'PASS', findings: [] }, 'fix:round1': { applied: [{ index: 1 }, { index: 2 }, { index: 3 }], rejected: [] },
     'claude:2': { verdict: 'PASS', findings: [] }, 'codex:2': { verdict: 'PASS', findings: [] },
   },
   // projectRules arrives as a YAML string -> ignored with a log line, no rules section anywhere
@@ -238,9 +250,10 @@ const ANGLES_ARG = ('__angles' in S)
      : S.__angles)
   : SPEC_ANGLES
 // Project rules fixture: one rule per artifact area. `__rules` (reserved key) overrides: null -> none, else verbatim.
-const DEFAULT_RULES = { proposal: ['RULE-PROPOSAL'], specs: ['RULE-SPECS'], design: ['RULE-DESIGN'], tasks: ['RULE-TASKS'] }
+const DEFAULT_RULES = { proposal: ['RULE-PROPOSAL'], specs: ['RULE-SPECS'], design: ['RULE-DESIGN'], tasks: ['RULE-TASKS'],
+  ids: { proposal: ['proposal-aaaaaa'], specs: ['specs-bbbbbb'], design: ['design-cccccc'], tasks: ['tasks-dddddd'] } }
 const RULES_ARG = ('__rules' in S) ? (S.__rules === null ? undefined : S.__rules) : DEFAULT_RULES
-globalThis.args = { change: 'openspec/changes/identity-x/', maxRounds: ['reraise','reraisecodex','fixerledger'].includes(scenario) ? 3 : 2,
+globalThis.args = { change: S.__change || 'openspec/changes/identity-x/', maxRounds: ['reraise','reraisecodex','fixerledger'].includes(scenario) ? 3 : 2,
   ...(ANGLES_ARG === undefined ? {} : { angles: ANGLES_ARG }),
   ...(RULES_ARG === undefined ? {} : { projectRules: RULES_ARG }) }
 globalThis.log = m => logs.push(m)
@@ -398,6 +411,7 @@ if (scenario === 'drift') {
   const labels = calls.map(c => c.label)
   assert(result.needsHuman.length === 1 && result.needsHuman[0].disposition === 'stale', 'reworded re-raise escalates as stale after ONE fix (got ' + JSON.stringify(result.needsHuman.map(h => h.disposition)) + ')')
   assert(!labels.includes('fix:round2'), 'stale item is not re-fixed')
+  assert(result.history.some(h => h.findings.some(f => f.outcome === 'escalated' && f.disposition === 'stale')), 'the stale finding\'s escalated history row says stale')
   assert(!hasClaudeRound(3), 'loop stops when only the stale item remains')
   assert(result.ready === false, 'still dirty -> ready:false')
   assert(result.history[1].fresh === 0, 'fresh is 0 once the only blocker is linked+stale (got ' + result.history[1].fresh + ')')
@@ -415,12 +429,26 @@ if (scenario === 'delivery') {
   const codexCall = calls.find(c => c.label === 'codex:1')
   assert(codexCall && /engineStatus/.test(codexCall.prompt), 'codex prompt tells the wrapper to report engineStatus instead of a fake finding')
 }
+// Every escalated history row carries the fixer's/gate's/stale tracker's disposition for its root, the same one the needsHuman entry has;
+// a row that is not escalated carries none. This is what lets the log say what the fixer judged and what the human then did with it.
+{
+  const disp = new Map((result.needsHuman || []).map(h => [h.id, h.disposition]))
+  let withRoot = 0
+  for (const h of result.history || []) for (const f of h.findings || []) {
+    if (f.outcome === 'escalated' && disp.has(f.root)) { withRoot++; assert(f.disposition === disp.get(f.root), `escalated row "${f.title}" carries disposition ${disp.get(f.root)} (got ${f.disposition})`) }
+    if (f.outcome !== 'escalated') assert(f.disposition === undefined, `row "${f.title}" is ${f.outcome} and carries no disposition (got ${f.disposition})`)
+  }
+  // a gate regression is escalated to the human without its history row being re-marked escalated, so only the other dispositions are expected to show up
+  if ((result.needsHuman || []).some(h => h.disposition !== 'gate-regression')) assert(withRoot > 0, 'at least one escalated history row matches a needsHuman entry (so the check above looked at something)')
+}
 if (scenario === 'reject') {
   const fixCall = calls.find(c => c.label === 'fix:round1')
   assert(fixCall && /disposition/i.test(fixCall.prompt), 'fixer prompt offers reject dispositions')
   assert(result.needsHuman.length === 1, 'rejected finding lands in needsHuman (got ' + result.needsHuman.length + ')')
   assert(result.needsHuman[0]?.disposition === 'out-of-scope', 'needsHuman carries the disposition')
   assert(result.needsHuman[0]?.title === 'Add frontend work', 'needsHuman maps index back to the right finding')
+  const rej = result.history[0].findings.find(f => f.title === 'Add frontend work')
+  assert(rej && rej.outcome === 'escalated' && rej.disposition === 'out-of-scope', 'the rejected finding\'s history row says out-of-scope (got ' + JSON.stringify(rej && [rej.outcome, rej.disposition]) + ')')
   const r2 = claudeCalls(2)[0]
   assert(r2 && r2.prompt.includes('Add frontend work'), 'round-2 review prompt lists the escalated finding so it is not re-reported')
   assert(result.enginesClean === true, 'engines clean on round 2 -> enginesClean:true')
@@ -505,7 +533,19 @@ if (scenario === 'composition') {
   assert(fix1 && /Unit A assumes Linux/.test(fix1.prompt), 'the cross-cutting finding reaches the fixer')
 }
 if (scenario === 'rules') {
-  for (const c of calls.filter(c => /^(claude:|codex:)/.test(c.label) && /## Project Rules/.test(c.prompt))) assert(/first eight words/.test(c.prompt), c.label + ' prompt tells the engine to use the rule text as pattern')
+  for (const c of calls.filter(c => /^(claude:|codex:)/.test(c.label) && /## Project Rules/.test(c.prompt))) {
+    assert(/set its `rule` to that rule's id/.test(c.prompt) && !/first eight words/.test(c.prompt), c.label + ' prompt asks for the rule id, not the rule text as pattern')
+    assert(!/RULE-[A-Z]+/.test(c.prompt.replace(/- \[(proposal|specs|design|tasks)-[a-f]{6}\] RULE-[A-Z]+/g, '')), c.label + ' every rule is printed after its id')
+  }
+  const r1 = result.history[0].findings
+  const withWhy = r1.find(f => f.title === 'Task 1.1 check cannot fail')
+  assert(typeof withWhy.rationale === 'string' && withWhy.rationale.length > 0, 'a round-1 HIGH finding keeps its rationale for the label question')
+  assert(!('rationale' in r1.find(f => f.title === 'No non-goals')), 'a MEDIUM finding carries no rationale')
+  assert(result.history.slice(1).every(h => h.findings.every(f => !('rationale' in f))), 'later rounds carry no rationale')
+  assert(r1.length === 4, 'four findings stay four rows (got ' + r1.length + ')')
+  assert(r1.filter(f => f.rule === 'tasks-dddddd').length === 2 && r1.some(f => f.rule === 'proposal-aaaaaa'), 'history rows keep the rule id, a bracketed one cleaned')
+  assert(!('rule' in r1.find(f => f.title === 'Task 3.1 has no target')), 'an id this run did not pass is dropped, the finding kept')
+  assert(logs.some(l => /tasks-zzzzzz/.test(l) && /not a rule of this run/.test(l)), 'the dropped id is logged')
 
   const P = l => (calls.find(c => c.label === l) || {}).prompt || ''
   assert(/## Project Rules/.test(P('claude:scope:1')) && P('claude:scope:1').includes('RULE-PROPOSAL') && !P('claude:scope:1').includes('RULE-SPECS'), 'scope angle gets proposal rules only')
@@ -516,6 +556,17 @@ if (scenario === 'rules') {
   assert(g2.includes('RULE-SPECS') && !g2.includes('RULE-PROPOSAL') && !g2.includes('RULE-DESIGN') && !g2.includes('RULE-TASKS'), 'completeness+consistency group gets specs rules only')
   const cx = P('codex:1')
   assert(['proposal','specs','design','tasks'].every(a => cx.includes('### ' + a)) && ['RULE-PROPOSAL','RULE-SPECS','RULE-DESIGN','RULE-TASKS'].every(r => cx.includes(r)), 'codex prompt carries every area under its own heading')
+}
+if (scenario === 'multichange') {
+  for (const c of calls.filter(c => /^(claude:|codex:)/.test(c.label))) assert(/## Several changes/.test(c.prompt) && c.prompt.includes('openspec/changes/01-a') && c.prompt.includes('openspec/changes/02-b') && /set each finding's `change`/i.test(c.prompt) && /keep the change folder at the start of `location`/i.test(c.prompt) && !/relative to that folder/.test(c.prompt), c.label + ' prompt lists the changes, asks for change and keeps the folder in location')
+  const r1 = result.history[0].findings
+  assert(r1.filter(f => f.title === 'Port race').length === 2, 'the same title in the same file of two changes stays two findings (got ' + r1.filter(f => f.title === 'Port race').length + ')')
+  assert(r1.find(f => f.location === '01-a/design.md §Ports').change === 'openspec/changes/01-a' && r1.find(f => f.title === 'Deploy order unclear').change === 'openspec/changes/02-b', 'history rows keep the change each finding is about')
+  const fix1 = calls.find(c => c.label === 'fix:round1')
+  assert(fix1 && fix1.prompt.includes('01-a/design.md') && fix1.prompt.includes('02-b/design.md'), 'the fixer sees which change each finding is in')
+}
+if (scenario !== 'multichange') {
+  for (const c of calls.filter(c => /^(claude:|codex:)/.test(c.label))) assert(!/## Several changes/.test(c.prompt), c.label + ' a one-change review has no Several changes section')
 }
 if (scenario === 'badrules') {
   const labels = calls.map(c => c.label)

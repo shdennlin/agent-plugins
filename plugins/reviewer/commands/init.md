@@ -50,8 +50,8 @@ What it does:
   (proposal, specs, design, tasks) based on the reviewer's focus areas.
   Existing rules are preserved — only new rules are appended (dedup by exact match).
 
-  With --from-history, reads the review findings history (openspec/reviews/history.jsonl
-  or .claude/reviewer/history.jsonl), clusters findings that recur across 2+ changes into
+  With --from-history, summarises the review findings history (openspec/reviews/history.jsonl
+  or .claude/reviewer/history.jsonl) with scripts/history-report.cjs, groups findings that recur across 2+ changes into
   candidate rules, asks you to confirm each, and injects only the confirmed ones.
   Rows whose outcome is dismissed or accepted were already decided by you (refuted by
   verification or by you, or a real issue you chose to live with) and never become rules;
@@ -77,40 +77,61 @@ Note its path — the agent receives it as `template_path` and reads it itself (
 
 When from_history is true, do NOT use the static template. Instead:
 
-1. **Locate history**: run `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-rules.cjs" --paths` (Bash) and read the file at its
-   `history_path` (resolved against the git root, never the cwd). If it does not exist, tell the user
-   "No review history found — run /reviewer:spec, /reviewer:result, or /reviewer:spec-dual first"
-   and STOP.
-2. **Cluster**: parse the JSONL lines, and set rows aside by `outcome` first: rows whose outcome is `dismissed` or `accepted`
-   (refuted by verification or by you, or a real issue the user chose to live with) never become rules,
-   because the user already decided them, and a rule saying "must fix" would contradict that. Rows still `escalated`
-   are decisions waiting on a human: list them in the report separately. Then group findings that describe the same
-   recurring problem (same `category` plus overlapping title keywords — use judgment, not exact match).
-3. **Filter**: keep only groups whose findings span **2 or more distinct `change` values** —
-   a finding seen in one change is an incident; seen across changes it is systemic.
-4. **Draft rules**: for each kept group, write ONE imperative one-line rule in the style of
+1. **Summarise the history**: run `node "${CLAUDE_PLUGIN_ROOT}/scripts/history-report.cjs"` (Bash). It finds `history.jsonl` the
+   way `read-rules.cjs --paths` does (from the git root, never the cwd) and prints one JSON report. If it exits 1 with "no review
+   history", tell the user "No review history found — run /reviewer:spec, /reviewer:result, or /reviewer:spec-dual first"
+   and STOP. Do not read `history.jsonl` itself: it grows by about 100 KB a run and no longer fits in a session, so the report is
+   the whole input.
+2. **Set rows aside**: rows whose outcome is `dismissed` or `accepted` (refuted by verification or by you, or a real issue the
+   user chose to live with) are only counted in `settled_by_outcome` and never become rules, because the user already decided
+   them, and a rule saying "must fix" would contradict that. Rows still `escalated` are decisions waiting on a human: show
+   `escalated` (and `escalated_dropped`) in the report separately. The candidates are `groups`: each is already one pattern, or one
+   category plus title words; merge two groups only when their titles describe the same recurring problem (use judgment).
+3. **Filter**: `groups` hold only findings that span **2 or more distinct `change` values** (`changes` of 2 or more) —
+   a finding seen in one change is an incident; seen across changes it is systemic. Tell the user what the report did not
+   group: `rows.incident` (seen in one change only; check `incident_by_category` and `incident_sample` for one problem worded
+   differently each time), `dropped` (what `--top` left out: rerun with a larger `--top` when the widest dropped `changes` equals
+   the narrowest listed), and `rows.invalid` or `truncated_last_line` when they are not 0 or false. `rows.superseded` is not a
+   loss: those are earlier rows of a finding the same run logged again, already counted by its last row.
+4. **Already a rule?** A group with a `rule_id` (or, for rows logged before 1.24, a `pattern` equal to the first eight words of a
+   rule in the rules target) is a rule that keeps being violated, not a new rule: list it under **Rules still violated** with how many
+   changes it recurred in, and draft nothing for it. Repeating a rule that is already there does not make it work.
+   When you judge whether a group is one recurring problem and worth a rule, keep to these guards (adapted from Harness²,
+   arXiv 2610.14224, Apache 2.0): Length and polish are not merits in themselves (a long, well-argued finding is not a more real
+   one); Agreement is support, not independent proof (two engines naming it is not two changes having it);
+   a problem seen once is noise until it recurs in another change; Judge the downside as heavily as the upside (a rule every spec must pay for has to
+   be worth that cost).
+   **Draft rules**: for each other kept group, write ONE imperative one-line rule in the style of
    the reviewer rules template, and assign it to an artifact key by category:
    scope → `proposal`, completeness/spec → `specs`, platform → `specs`, consistency → `specs`,
    design → `design`, codebase → `design`, cross-cutting → `design`, tasks → `tasks`
    (default `specs` when unclear).
 5. **Confirm**: present all candidates with AskUserQuestion (multiSelect: true), each option
-   showing the drafted rule and how many changes it recurred in. Only user-selected rules
-   proceed. If the user selects none, skip to step 6 (retirement may still apply); if there
-   is also nothing to retire, report "no rules confirmed" and STOP.
+   showing the drafted rule and how many changes it recurred in. A selected rule does NOT go into the rules file yet: pipe the
+   selected rules as `[{ "area", "text", "changes" }]` into `node "${CLAUDE_PLUGIN_ROOT}/scripts/rule-candidates.cjs" --add`, which
+   records them as `pending` candidates (and skips one that is already a rule or a candidate). Tell the user a candidate is
+   adopted only after a paired probe shows it changes first drafts: the same past request written with and without the rule,
+   its own violations counted in both (`tests/rule-probe`); the verdict is recorded with
+   `rule-candidates.cjs --set <id> --status adopted --evidence "<what the probe showed>"` (or `--status rejected`). An unprobed
+   rule can make drafts worse. If the user selects none, skip to step 6 (retirement may still apply); if there is also nothing
+   to retire, report "no rules confirmed" and STOP.
 6. **Retire**: the flywheel must prune as well as add — rules are a per-spec compliance tax.
-   Read the current rules target (`rules_target` from the same `--paths` call) and flag
+   Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-rules.cjs" --paths` (Bash), read the file at its `rules_target`, and flag
    retirement candidates: existing rules whose
-   finding class appears NOWHERE in the history (guarding against a problem this project
-   has never had), and rules duplicated or superseded by a newly confirmed candidate.
+   finding class was not seen in the report (guarding against a problem this project
+   has never had). The report lists only part of the history (`rows.incident` and `dropped` are not
+   listed row by row), so say "not seen in the report", never "never in the history", and rules duplicated or superseded by a newly confirmed candidate.
    Do NOT flag a rule merely because its finding class stopped after injection — silence
    after injection means the rule is working. If there are candidates, present them in a
    SEPARATE AskUserQuestion (multiSelect: true) clearly labeled as removals, and delete
    only user-selected ones from the rules target with Edit in this conversation — never
    via the init-reviewer agent, which is append-only by design. With dry_run, preview
    removal candidates instead of editing. No existing rules or no candidates: skip silently.
-7. **Build the template**: format the confirmed rules as a YAML fragment keyed by artifact
+7. **Build the template**: the rules to write are the adopted candidates not yet in the rules file
+   (`rule-candidates.cjs --list --status adopted`); format them as a YAML fragment keyed by artifact
    (same shape as reviewer-rules.yaml) and pass THAT as the template content in Step 3.
-   If only retirements were confirmed (no new rules), skip Step 3 and report directly.
+   If there is no adopted candidate to write (only pending ones, or only retirements), skip Step 3 and report directly, naming
+   the pending candidates.
 
 ### Step 2c: Confirm Portable Fallback (before dispatch)
 

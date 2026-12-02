@@ -3,7 +3,9 @@
 // Resolve the project's harvested review rules the same way `reviewer:init` writes them:
 //   <git-root>/openspec/config.yaml  -> its top-level `rules:` section   (Spectra / OpenSpec repos)
 //   <git-root>/.claude/reviewer/rules.yaml -> its top level              (portable fallback)
-// and print ONE JSON object: { source, proposal: [], specs: [], design: [], tasks: [] }.
+// and print ONE JSON object: { source, proposal: [], specs: [], design: [], tasks: [], ids: { <area>: [] } }.
+// `ids` is aligned with each area's list: `<area>-<6 hex of sha1(lowercased, space-collapsed text)>`, so a rule keeps its id
+// while its text stays the same and a reworded rule is a new rule. Reviewers report a violated rule by this id.
 //
 //   node read-rules.cjs [--root <abs>]            rules
 //   node read-rules.cjs --paths [--root <abs>]    { git_root, rules_kind, rules_target, rules_exists, history_path }
@@ -14,12 +16,15 @@
 const fs = require('fs')
 const path = require('path')
 const { execFileSync } = require('child_process')
+const crypto = require('crypto')
 
 const AREAS = ['proposal', 'specs', 'design', 'tasks']
 const CONFIG = 'openspec/config.yaml'
 const FALLBACK = '.claude/reviewer/rules.yaml'
 
 const emptyRules = () => Object.fromEntries(AREAS.map(a => [a, []]))
+const ruleId = (area, text) => `${area}-${crypto.createHash('sha1').update(String(text).trim().replace(/\s+/g, ' ').toLowerCase()).digest('hex').slice(0, 6)}`
+const idsOf = (rules) => Object.fromEntries(AREAS.map(a => [a, (rules[a] || []).map(t => ruleId(a, t))]))
 
 // Strip surrounding quotes (double: unescape \" and \\; single: '' -> '); plain: cut at " #".
 function unquote(raw) {
@@ -82,7 +87,7 @@ function gitRoot() {
 }
 
 function readRules(root = gitRoot()) {
-  const result = { source: null, ...emptyRules() }
+  const result = { source: null, ...emptyRules(), ids: emptyRules() }
   const paths = resolvePaths(root)                       // the one precedence rule
   if (!paths.rules_exists) return result
   const nested = paths.rules_kind === 'openspec'
@@ -93,6 +98,7 @@ function readRules(root = gitRoot()) {
   const parsed = parseRulesYaml(text, { nested })
   for (const w of parsed.warnings) process.stderr.write(`read-rules: ${result.source} ${w}\n`)
   for (const a of AREAS) result[a] = parsed[a]
+  result.ids = idsOf(result)
   return result
 }
 
@@ -112,7 +118,7 @@ function resolvePaths(root = gitRoot()) {
   }
 }
 
-module.exports = { readRules, parseRulesYaml, resolvePaths, AREAS }
+module.exports = { readRules, parseRulesYaml, resolvePaths, AREAS, ruleId }
 
 if (require.main === module) {
   const argv = process.argv.slice(2)

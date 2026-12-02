@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Seeded harness for /reviewer:spec. Builds a scratch Spectra repo with six seeded spec defects, runs
+// Seeded harness for /reviewer:spec. Builds a scratch Spectra repo with eight seeded spec defects, runs
 // the review headlessly N times, scores each run's merged.json against seeds.json and prints recall
 // per run and per seed, plus what verification did. Exit 1 only for --min-recall or a false refutation.
 //

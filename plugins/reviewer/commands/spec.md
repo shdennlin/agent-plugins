@@ -133,7 +133,7 @@ Capture the code-explorer output as `CODEBASE_CONTEXT`.
 ### Step 4: Read Project Rules
 
 Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-rules.cjs"` from the git root. It prints one JSON
-object `{ source, proposal, specs, design, tasks }`, reading `openspec/config.yaml`'s `rules:`
+object `{ source, proposal, specs, design, tasks, ids }` (`ids` gives each rule its stable id), reading `openspec/config.yaml`'s `rules:`
 section when that file exists and `.claude/reviewer/rules.yaml` otherwise (the same place
 `reviewer:init` writes). Capture the JSON as `PROJECT_RULES`; if every array is empty, set
 `PROJECT_RULES` to empty.

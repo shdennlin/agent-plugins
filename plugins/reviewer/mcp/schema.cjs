@@ -16,6 +16,7 @@ const ISSUE_SCHEMA = {
     location: { type: 'string', minLength: 1 },
     category: { type: 'string', minLength: 1 },
     pattern: str,
+    rule: { type: 'string', pattern: '^(proposal|specs|design|tasks)-[0-9a-f]{6}$' },   // the violated project rule's id from read-rules
     expected: str,
     actual: str,
     impact: str,
@@ -68,6 +69,7 @@ const typeOk = (t, v) => {
   switch (t) {
     case 'null': return v === null
     case 'string': return typeof v === 'string'
+    case 'boolean': return typeof v === 'boolean'
     case 'integer': return Number.isInteger(v)
     case 'array': return Array.isArray(v)
     case 'object': return v !== null && typeof v === 'object' && !Array.isArray(v)
@@ -93,6 +95,9 @@ function checkShape(value, schema, path, out) {
   }
   if (schema.maxLength !== undefined && typeof value === 'string' && value.length > schema.maxLength) {
     out.push(`${path}: must be at most ${schema.maxLength} characters`)
+  }
+  if (schema.pattern !== undefined && typeof value === 'string' && !new RegExp(schema.pattern).test(value)) {
+    out.push(`${path}: must match ${schema.pattern} (got ${JSON.stringify(value)})`)
   }
   if (schema.minItems !== undefined && Array.isArray(value) && value.length < schema.minItems) {
     out.push(`${path}: must have at least ${schema.minItems} item(s)`)
@@ -216,6 +221,42 @@ const HISTORY_LOCATION = {
 // chose to live with), residual (still open when the loop ended), unknown (migrated or logged without
 // a fix loop's result).
 const OUTCOMES = ['open', 'fixed', 'escalated', 'dismissed', 'accepted', 'residual', 'unknown']
+// Who chose the outcome of a row that a Step 5 answer settled. A row the workflow settled on its own (the fixer applied
+// it) carries neither decided_by nor a stance. A stance is only meaningful for a human: an assistant that decides is acting on its
+// own recommendation. Overriding the recommendation is the most informative answer there is, so it must say why.
+const DECIDERS = ['human', 'assistant']
+// How a human met the assistant's recommendation. Only `agreed` is evidence that the recommendation was sound: the human looked
+// and chose it. `deferred` means they could not judge (too detailed, or not their area) and went with the assistant, so it says
+// nothing about the advice, and the row is not an independent human judgement. `overrode`: they chose something else.
+const STANCES = ['agreed', 'deferred', 'overrode']
+const SETTLED_BY_DECISION = ['fixed', 'accepted', 'dismissed']
+// Why a finding reached the human, as the workflow stamps it on a row it escalated: the fixer's rejection reasons, a restatement of something
+// already escalated, a fix that regressed the project gate, or a finding that survived the stale threshold. Kept on the row after the human decides.
+const DISPOSITIONS = ['out-of-scope', 'contradicts-spec', 'new-mechanism', 'bogus', 'already-escalated', 'gate-regression', 'stale']
+// One rule for an answer (apply-answers: requireDecider, and its types are checked here) and for a stored row (validateHistoryRow:
+// checkShape has already checked the types, so shape is false and a wrong value is reported once). Every message names its field.
+// `accepting`: this decision accepts a real issue (an `accept` answer, or an `accepted` row). `accepted` means "a real issue the human
+// chose to live with", and later judgements of noise read it as a human label, so an assistant cannot be the one who accepts.
+// `dismissing`: this decision says a finding is not a real issue (a `dismiss` answer, or a `dismissed` row that names a decider). That is the
+// label a reviewer's precision is measured from, so it too is the user's call; a dismissed row with no decider (a verifier refuted it) is not checked.
+function decisionProblems(d, { requireDecider = false, shape = true, accepting = false, dismissing = false } = {}) {
+  const out = []
+  const has = (k) => d[k] !== undefined
+  if (!has('decided_by')) {
+    if (requireDecider) out.push('decided_by: required (human or assistant)')
+    if (has('stance')) out.push('stance: needs decided_by: human')
+    return out
+  }
+  if (shape && !DECIDERS.includes(d.decided_by)) out.push(`decided_by: must be one of ${DECIDERS.join(', ')} (got ${JSON.stringify(d.decided_by)})`)
+  if (accepting && d.decided_by === 'assistant') out.push('decided_by: an accept is the user\'s choice by definition, so it must be human')
+  if (dismissing && d.decided_by === 'assistant') out.push('decided_by: a dismissal says a finding is not a real issue, which is the user\'s call, so it must be human')
+  if (has('stance')) {
+    if (!STANCES.includes(d.stance)) { if (shape) out.push(`stance: must be one of ${STANCES.join(', ')} (got ${JSON.stringify(d.stance)})`) }
+    else if (d.decided_by !== 'human') out.push('stance: only for decided_by: human (an assistant that decides is acting on its own recommendation)')
+    else if (d.stance === 'overrode' && !(typeof d.note === 'string' && d.note.trim())) out.push('note: required when stance is overrode (say why the recommendation was overridden)')
+  }
+  return out
+}
 const HISTORY_ROW = {
   type: 'object',
   properties: {
@@ -234,7 +275,12 @@ const HISTORY_ROW = {
     locations: { type: 'array', items: HISTORY_LOCATION, minItems: 1 },
     pattern: { type: ['string', 'null'] },
     outcome: { type: 'string', enum: OUTCOMES },
-    note: { type: 'string', maxLength: 200 },          // optional one-line reason for a human decision
+    note: { type: 'string', maxLength: 200 },          // optional one-line reason for a decision (required when a human overrides the recommendation)
+    decided_by: { type: 'string', enum: DECIDERS },    // who chose the outcome; only on a row an answer settled
+    stance: { type: 'string', enum: STANCES },         // human decisions only: agreed, deferred (could not judge) or overrode the recommendation
+    disposition: { type: 'string', enum: DISPOSITIONS },   // the fixer's / gate's / stale tracker's judgement on a finding that was escalated; stays after the human decides
+    roots: { type: 'array', items: nonEmpty, minItems: 1 },
+    rule_id: { type: 'string', pattern: '^(proposal|specs|design|tasks)-[0-9a-f]{6}$' },   // the project rule this finding violates (read-rules id); rows naming one rule group together   // the workflow's finding ids this row stands for (several when engines' findings were folded): the join key to a question's `ids`
   },
   required: ['v', 'ts', 'change', 'source', 'round', 'run_id', 'engine', 'engines', 'severity', 'category', 'title', 'location', 'locations', 'pattern', 'outcome'],
   additionalProperties: false,
@@ -243,6 +289,13 @@ const HISTORY_ROW = {
 // change id as stored: no leading ./, no doubled or trailing slashes, trimmed
 function normalizeChange(s) {
   return String(s ?? '').trim().replace(/^(\.\/)+/, '').replace(/\/{2,}/g, '/').replace(/\/+$/, '')
+}
+
+// the identity of a change across its life: the folder name, without the `YYYY-MM-DD-` prefix that archiving adds,
+// so `changes/x` and `changes/archive/2026-12-01-x` are the same change (first-run detection and the quality report join on it)
+function changeId(s) {
+  const last = normalizeChange(s).split('/').pop() || ''
+  return last.replace(/^\d{4}-\d{2}-\d{2}-/, '')
 }
 
 const engineOk = (e) => ENGINES.includes(e) || OTHER_ENGINE.test(e)
@@ -255,6 +308,10 @@ function validateHistoryRow(row) {
     out.push(`engine: must be one of ${ENGINES.join(', ')} or other:<skill> (got ${JSON.stringify(row.engine)})`)
   }
   if (Array.isArray(row.engines)) row.engines.forEach((e, i) => { if (typeof e === 'string' && e && !engineOk(e)) out.push(`engines[${i}]: must be one of ${ENGINES.join(', ')} or other:<skill>`) })
+  out.push(...decisionProblems(row, { shape: false, accepting: row.outcome === 'accepted', dismissing: row.outcome === 'dismissed' }))
+  if (row.decided_by !== undefined && !SETTLED_BY_DECISION.includes(row.outcome)) {
+    out.push(`decided_by: only a row a decision settled (${SETTLED_BY_DECISION.join(', ')}) carries it (outcome is ${JSON.stringify(row.outcome)})`)
+  }
   return out
 }
 
@@ -292,4 +349,4 @@ function validateVerify(report, mergedIds) {
   return out
 }
 
-module.exports = { REPORT_SCHEMA, SEVERITIES, validateReport, normalizePath, HISTORY_ROW, HISTORY_LOCATION, OUTCOMES, ENGINES, validateHistoryRow, normalizeChange, VERIFY_SCHEMA, VERIFY_STATUSES, validateVerify }
+module.exports = { REPORT_SCHEMA, SEVERITIES, validateReport, normalizePath, HISTORY_ROW, HISTORY_LOCATION, OUTCOMES, DECIDERS, STANCES, DISPOSITIONS, decisionProblems, ENGINES, validateHistoryRow, normalizeChange, changeId, VERIFY_SCHEMA, VERIFY_STATUSES, validateVerify }
