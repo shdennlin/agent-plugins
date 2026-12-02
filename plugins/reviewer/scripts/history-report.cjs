@@ -7,6 +7,7 @@
 //
 // Every non-blank line lands in exactly one bucket, so nothing disappears silently:
 //   invalid    not JSON, not an object, or missing a string `change` or `title` (the cut-off last line of a write that died too)
+//   superseded an earlier row of a finding that the same run logged again later (same run_id and roots): only its last row counts
 //   settled    outcome `accepted` or `dismissed`: the user already decided them, they never become rules
 //   escalated  outcome `escalated`: waiting on a human, listed on their own
 //   systemic   in a group seen in 2 or more distinct changes: a candidate rule
@@ -61,12 +62,17 @@ function buildReport(text, opts) {
     if (rank(r.severity) < rank(g.worst.severity)) g.worst = r
     g.categories.set(r.category, (g.categories.get(r.category) || 0) + 1)
   }
-  let settled = 0, escalatedRows = 0
-  for (const r of rows) {
-    if (SETTLED.includes(r.outcome)) { settled++; settledBy[r.outcome]++; continue }
-    if (r.outcome === 'escalated') { escalatedRows++; add(escalated, r); continue }
+  // A finding logged in several rounds of one run (rows carry run_id and roots from 1.24 on) counts once, by its last row.
+  const lastOf = new Map()
+  rows.forEach((r, i) => { const k = typeof r.run_id === 'string' && r.run_id && Array.isArray(r.roots) && r.roots.length ? `${r.run_id}|${[...r.roots].sort().join(',')}` : null; if (k) lastOf.set(k, i) })
+  let settled = 0, escalatedRows = 0, superseded = 0
+  rows.forEach((r, i) => {
+    const k = typeof r.run_id === 'string' && r.run_id && Array.isArray(r.roots) && r.roots.length ? `${r.run_id}|${[...r.roots].sort().join(',')}` : null
+    if (k && lastOf.get(k) !== i) { superseded++; return }
+    if (SETTLED.includes(r.outcome)) { settled++; settledBy[r.outcome]++; return }
+    if (r.outcome === 'escalated') { escalatedRows++; add(escalated, r); return }
     add(groups, r)
-  }
+  })
   const shape = (g) => ({
     category: isStr(g.worst.category) ? g.worst.category : null,
     title: g.worst.title, pattern: isStr(g.worst.pattern) ? g.worst.pattern : null,
@@ -88,7 +94,7 @@ function buildReport(text, opts) {
   const escSorted = [...escalated.values()].sort((a, b) => b.rows - a.rows)
   const sample = incidents.slice().sort((a, b) => rank(a.worst.severity) - rank(b.worst.severity) || b.rows - a.rows)
   return {
-    rows: { total, invalid: invalid.length, settled, escalated: escalatedRows, systemic: sum(systemic), incident: sum(incidents) },
+    rows: { total, invalid: invalid.length, superseded, settled, escalated: escalatedRows, systemic: sum(systemic), incident: sum(incidents) },
     invalid_lines: invalid.slice(0, 10), truncated_last_line: truncated,
     changes: new Set(rows.map((r) => r.change)).size,
     settled_by_outcome: settledBy,

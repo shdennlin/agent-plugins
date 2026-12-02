@@ -91,7 +91,8 @@ When from_history is true, do NOT use the static template. Instead:
    a finding seen in one change is an incident; seen across changes it is systemic. Tell the user what the report did not
    group: `rows.incident` (seen in one change only; check `incident_by_category` and `incident_sample` for one problem worded
    differently each time), `dropped` (what `--top` left out: rerun with a larger `--top` when the widest dropped `changes` equals
-   the narrowest listed), and `rows.invalid` or `truncated_last_line` when they are not 0 or false.
+   the narrowest listed), and `rows.invalid` or `truncated_last_line` when they are not 0 or false. `rows.superseded` is not a
+   loss: those are earlier rows of a finding the same run logged again, already counted by its last row.
 4. **Draft rules**: for each kept group, write ONE imperative one-line rule in the style of
    the reviewer rules template, and assign it to an artifact key by category:
    scope → `proposal`, completeness/spec → `specs`, platform → `specs`, consistency → `specs`,

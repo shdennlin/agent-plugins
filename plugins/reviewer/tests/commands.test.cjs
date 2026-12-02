@@ -622,3 +622,9 @@ test('spec-dual Step 6 names the ruler fields and the round-1 summary the run ro
   for (const f of ['`launch_id`', '`angles`', '`rule_ids`', '`start_bytes`', '`rounds_detail`', '`round1`']) assert.ok(s6.includes(f), f)
   assert.match(s6, /written even when round 1 found nothing/)
 })
+test('Step 6 says history keeps only what is new or changed, and init reads superseded rows as already counted', () => {
+  const s6 = body('spec-dual.md').slice(body('spec-dual.md').indexOf('### Step 6'))
+  assert.match(s6, /only what is new or changed/)
+  assert.match(s6, /`unchanged`/)
+  assert.match(body('init.md'), /`rows\.superseded`/)
+})

@@ -423,3 +423,25 @@ test('a one-change run row has no run_changes and keeps a single checkpoint', ()
   assert.equal(out(r).checkpoints, undefined)
   assert.equal(typeof out(r).checkpoint, 'object')
 })
+
+test('history keeps a row only when a finding is new or changed: an unchanged re-report in a later round writes nothing', () => {
+  const { dir, history } = repo()
+  const same = (round, outcome) => F('Owner missing', 'R1-1', outcome)
+  const input = payload({
+    history: [
+      { round: 1, findings: [same(1, 'escalated'), F('Typo', 'R1-2', 'open', { location: 'proposal.md §1', severity: 'LOW' })] },
+      { round: 2, findings: [same(2, 'escalated'), F('Typo', 'R1-2', 'fixed', { location: 'proposal.md §1', severity: 'LOW' })] },
+      { round: 3, findings: [same(3, 'escalated'), F('Typo', 'R1-2', 'fixed', { location: 'proposal.md §1', severity: 'LOW' }), F('New gap', 'R3-1', 'open', { location: 'tasks.md §4' })] },
+    ],
+    answers: [], result: { ready: false, enginesClean: true, rounds: 3, fixRounds: 2, needsHuman: 1 },
+  })
+  const r = run(['--change', 'openspec/changes/x', '--run-id', 'wf_delta'], input, dir, { RV_PROJECTS_DIR: projects() })
+  assert.equal(r.status, 0, r.stderr)
+  const rows = lines(history)
+  assert.deepEqual(rows.map((x) => [x.round, x.title, x.outcome]), [
+    [1, 'Owner missing', 'escalated'], [1, 'Typo', 'open'],
+    [2, 'Typo', 'fixed'],
+    [3, 'New gap', 'open'],
+  ])
+  assert.deepEqual(out(r).rounds.map((x) => [x.round, x.logged, x.unchanged]), [[1, 2, 0], [2, 1, 1], [3, 1, 2]])
+})

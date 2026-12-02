@@ -206,3 +206,17 @@ test('rows naming the same rule id group together whatever their pattern or titl
   assert.equal(r.groups[0].changes, 2)
   assert.equal(r.groups[0].rule_id, 'tasks-3f2a1c')
 })
+
+test('a finding logged in several rounds of one run counts once, by its last row; the earlier rows are counted as superseded', () => {
+  const { buildReport } = require('../scripts/history-report.cjs')
+  const row = (o) => JSON.stringify({ change: 'a', title: 'Owner missing', category: 'design', severity: 'HIGH', run_id: 'wf_1', roots: ['R1-1'], ...o })
+  const text = [row({ outcome: 'open', round: 1 }), row({ outcome: 'escalated', round: 2 }),
+                JSON.stringify({ change: 'b', title: 'Legacy row', category: 'design', severity: 'HIGH', outcome: 'open' }),
+                JSON.stringify({ change: 'b', title: 'Legacy row', category: 'design', severity: 'HIGH', outcome: 'open' })].join('\n') + '\n'
+  const r = buildReport(text, { top: 40, sample: 30 })
+  assert.equal(r.rows.total, 4)
+  assert.equal(r.rows.superseded, 1)
+  assert.equal(r.rows.escalated, 1)
+  assert.equal(r.rows.incident, 2)          // old rows without run_id or roots are kept as they are
+  assert.equal(r.rows.total, r.rows.invalid + r.rows.superseded + r.rows.settled + r.rows.escalated + r.rows.systemic + r.rows.incident)
+})

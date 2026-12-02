@@ -4,7 +4,9 @@
 // does not keep any), in this order:
 //   1. apply-answers.cjs   settle the human's Step 5 answers onto the workflow history (by root, across rounds)
 //   2. fold-findings.cjs   one entry per defect, for each round
-//   3. log-findings.cjs    append that round to history.jsonl, every row carrying the run id
+//   3. log-findings.cjs    append that round to history.jsonl, every row carrying the run id; only what is new or changed: a finding
+//                          (its roots) re-reported in a later round with the same severity, outcome, location and title writes no row
+//                          (`unchanged` counts them), so history grows by changes, not by rounds
 //   4. record-run.cjs      append one row for the run to runs.jsonl
 //   5. questions           append one row per question asked in Step 5 to questions.jsonl (last, so nothing above can lose it)
 // and then reports `checkpoint`: how many spec-dual runs runs.jsonl holds for this change (this one included) and how many findings
@@ -125,6 +127,7 @@ function finish(o, input) {
 
   for (const change of o.changes) {
     const hist = forChange(change)
+    const last = new Map()   // roots -> the state last written for them in this run
     // 2 and 3. fold, then log, one round at a time; a round that fails does not stop the others
     hist.forEach((row, i) => {
       const findings = row.findings.map((f) => { if (!f || typeof f !== 'object') return f; const { change: _c, ...rest } = f; return rest })
@@ -133,10 +136,21 @@ function finish(o, input) {
       const tag = multi ? { change: normalizeChange(change) } : {}
       const f = step('fold-findings.cjs', [], JSON.stringify(findings))
       if (f.status !== 0) { out.rounds.push({ round, ...tag, ok: false, error: `fold: ${firstLine(f.stderr)}` }); failed = true; return }
-      const l = step('log-findings.cjs', ['--change', change, '--source', 'spec-dual', '--round', String(round), '--run-id', runId], JSON.stringify(JSON.parse(f.stdout).findings))
+      const folded = JSON.parse(f.stdout).findings
+      const fresh = folded.filter((x) => {
+        const ids = [x.root, ...(Array.isArray(x.roots) ? x.roots : [])].filter((r) => typeof r === 'string' && r)
+        if (!ids.length) return true
+        const key = [...new Set(ids)].sort().join(','), state = [x.severity, x.outcome, x.location, x.title].join('\u0001')
+        if (last.get(key) === state) return false
+        last.set(key, state)
+        return true
+      })
+      const unchanged = folded.length - fresh.length
+      if (!fresh.length) { out.rounds.push({ round, ...tag, ok: true, logged: 0, unchanged }); return }
+      const l = step('log-findings.cjs', ['--change', change, '--source', 'spec-dual', '--round', String(round), '--run-id', runId], JSON.stringify(fresh))
       if (l.status !== 0) { out.rounds.push({ round, ...tag, ok: false, error: firstLine(l.stderr) || 'log-findings failed' }); failed = true; return }
       const m = /logged (\d+)/.exec(l.stdout)
-      out.rounds.push({ round, ...tag, ok: true, logged: m ? Number(m[1]) : null })
+      out.rounds.push({ round, ...tag, ok: true, logged: m ? Number(m[1]) : null, unchanged })
     })
 
     // 4. the run itself, one row per change (the same run id; run_changes names them all, so the run's tokens are counted once)
