@@ -8,7 +8,8 @@
 // while its text stays the same and a reworded rule is a new rule. Reviewers report a violated rule by this id.
 //
 //   node read-rules.cjs [--root <abs>]            rules
-//   node read-rules.cjs --paths [--root <abs>]    { git_root, rules_kind, rules_target, rules_exists, history_path }
+//   node read-rules.cjs --paths [--root <abs>]    { git_root, rules_kind, rules_target, rules_exists, records_dir,
+//                                                   records_kind, legacy_dir, history_path }
 //
 // Missing files are not errors (exit 0, empty arrays, source null). Exit 2 only when a file
 // exists but cannot be read. Accepts only the YAML subset init writes: artifact keys holding
@@ -102,23 +103,67 @@ function readRules(root = gitRoot()) {
   return result
 }
 
-// Where this project's rules target and review history live. The ONE place that knows the
-// precedence rule (openspec/config.yaml when the openspec/ directory exists, else the portable fallback).
-const HISTORY_OPENSPEC = 'openspec/reviews/history.jsonl'
-const HISTORY_PORTABLE = '.claude/reviewer/history.jsonl'
+// Where this project's rules target and its review records live. The ONE place that knows both precedence rules:
+//   rules:   openspec/config.yaml when the openspec/ directory exists, else the portable .claude/reviewer/rules.yaml.
+//   records: $AGENTIC_REVIEWER_DIR (absolute, or relative to the git root)            -> records_kind 'custom'
+//            <git-root>/.agentic-reviewer/ when it holds a record file                -> 'agentic'
+//            the legacy folder (openspec/reviews/ or .claude/reviewer/) when it does  -> 'legacy' (until
+//              /reviewer:init --migrate-records moves them, so history never splits across two folders)
+//            otherwise <git-root>/.agentic-reviewer/ (a new project)                   -> 'agentic'
+// Records stay at the git root even when openspec/ is a nested repository; rules stay with their reader.
+const RECORDS_DIR = '.agentic-reviewer'
+const LEGACY_OPENSPEC = 'openspec/reviews'
+const LEGACY_PORTABLE = '.claude/reviewer'
+const RECORD_FILES = ['history.jsonl', 'runs.jsonl', 'launches.jsonl', 'questions.jsonl', 'labels.jsonl', 'rule-candidates.jsonl', 'harness-changes.jsonl', 'retros.jsonl']
+const MARKER_LINE = '<!-- agentic-reviewer records -->'
+const MARKER_BODY = `${MARKER_LINE}
+# .agentic-reviewer
+
+Records written by the reviewer plugin: what each review found, the questions it asked and how they were answered,
+and each retro's suggestions. \`/reviewer:retro\` reads them. Commit this folder; \`runs/\` is scratch and ignores itself.
+`
+const holdsRecords = (dir) => RECORD_FILES.some((f) => fs.existsSync(path.join(dir, f)))
+
 function resolvePaths(root = gitRoot()) {
   const openspec = fs.existsSync(path.join(root, 'openspec'))
   const target = path.join(root, openspec ? CONFIG : FALLBACK)
+  const agentic = path.join(root, RECORDS_DIR)
+  const legacy = path.join(root, openspec ? LEGACY_OPENSPEC : LEGACY_PORTABLE)
+  const env = process.env.AGENTIC_REVIEWER_DIR
+  let kind, dir
+  if (env) { kind = 'custom'; dir = path.resolve(root, env) }
+  else if (holdsRecords(agentic)) { kind = 'agentic'; dir = agentic }
+  else if (holdsRecords(legacy)) { kind = 'legacy'; dir = legacy }
+  else { kind = 'agentic'; dir = agentic }
   return {
     git_root: root,
     rules_kind: openspec ? 'openspec' : 'portable',
     rules_target: target,
     rules_exists: fs.existsSync(target),
-    history_path: path.join(root, openspec ? HISTORY_OPENSPEC : HISTORY_PORTABLE),
+    records_dir: dir,
+    records_kind: kind,
+    legacy_dir: legacy,
+    history_path: path.join(dir, 'history.jsonl'),
   }
 }
 
-module.exports = { readRules, parseRulesYaml, resolvePaths, AREAS, ruleId }
+// Create the records folder before a write. A legacy folder is only created. A new folder gets the marker README;
+// an existing folder that holds a record file is ours (the marker is added back); any other non-empty folder without
+// the marker belongs to something else, so nothing is written into it.
+function ensureRecordsDir(paths) {
+  const dir = paths.records_dir
+  if (paths.records_kind === 'legacy') { fs.mkdirSync(dir, { recursive: true }); return }
+  const readme = path.join(dir, 'README.md')
+  if (fs.existsSync(dir)) {
+    const marked = fs.existsSync(readme) && fs.readFileSync(readme, 'utf8').split('\n')[0] === MARKER_LINE
+    if (marked) return
+    if (fs.readdirSync(dir).length > 0 && !holdsRecords(dir)) throw new Error(`${dir} exists and is not an agentic-reviewer folder (no README marker); set AGENTIC_REVIEWER_DIR or empty it`)
+  }
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(readme, MARKER_BODY)
+}
+
+module.exports = { readRules, parseRulesYaml, resolvePaths, ensureRecordsDir, RECORD_FILES, MARKER_LINE, AREAS, ruleId }
 
 if (require.main === module) {
   const argv = process.argv.slice(2)

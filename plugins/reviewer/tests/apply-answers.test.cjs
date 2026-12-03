@@ -99,7 +99,7 @@ test('end to end: apply, then fold, then log: the human answer reaches history.j
   const rows = JSON.parse(folded.stdout).findings
   const logged = spawnSync('node', [LOG, '--change', 'openspec/changes/x', '--source', 'spec-dual', '--round', '2'], { input: JSON.stringify(rows), encoding: 'utf8', cwd: dir })
   assert.equal(logged.status, 0, logged.stderr)
-  const written = fs.readFileSync(path.join(dir, '.claude', 'reviewer', 'history.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+  const written = fs.readFileSync(path.join(dir, '.agentic-reviewer', 'history.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
   assert.equal(written.find((x) => /Rollback owner undefined/.test(x.title)).outcome, 'accepted')
   assert.equal(written.find((x) => /Typo/.test(x.title)).outcome, 'fixed')
   for (const x of written) assert.deepEqual(validateHistoryRow(x), [])
@@ -140,7 +140,7 @@ test('end to end with decisions: apply, fold, log; the stored rows carry who dec
   const logged = spawnSync('node', [LOG, '--change', 'openspec/changes/x', '--source', 'spec-dual', '--round', '1'], { input: JSON.stringify(JSON.parse(folded.stdout).findings), encoding: 'utf8', cwd: dir })
   assert.equal(logged.status, 0, logged.stderr)
   assert.doesNotMatch(logged.stderr, /rejected/)
-  const written = fs.readFileSync(path.join(dir, '.claude', 'reviewer', 'history.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+  const written = fs.readFileSync(path.join(dir, '.agentic-reviewer', 'history.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
   const acc = written.find((x) => /rollback owner/i.test(x.title)), fx = written.find((x) => /Stale path/.test(x.title))
   assert.deepEqual([acc.outcome, acc.decided_by, acc.stance, acc.note], ['accepted', 'human', 'overrode', 'out of scope here'])
   assert.deepEqual([fx.outcome, fx.decided_by, 'stance' in fx], ['fixed', 'assistant', false])

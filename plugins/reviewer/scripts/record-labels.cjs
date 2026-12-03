@@ -14,7 +14,7 @@
 
 const fs = require('fs')
 const path = require('path')
-const { resolvePaths } = require('./read-rules.cjs')
+const { resolvePaths, ensureRecordsDir } = require('./read-rules.cjs')
 const { normalizeChange, changeId } = require('../mcp/schema.cjs')
 const { pluginVersion } = require('./record-run.cjs')
 
@@ -44,9 +44,10 @@ function main() {
       severity: isStr(l.severity) ? l.severity.toUpperCase() : null, category: isStr(l.category) ? l.category : null,
       ...(isStr(l.rule_id) ? { rule_id: l.rule_id } : {}), label: l.label, plugin_version: version })
   })
-  const file = path.join(path.dirname(resolvePaths().history_path), 'labels.jsonl')
+  const paths = resolvePaths()
+  const file = path.join(paths.records_dir, 'labels.jsonl')
   if (rows.length) {
-    fs.mkdirSync(path.dirname(file), { recursive: true })
+    ensureRecordsDir(paths)
     fs.appendFileSync(file, rows.map((r) => JSON.stringify(r)).join('\n') + '\n')
   }
   process.stdout.write(`recorded ${rows.length} label(s) → ${file}\n`)

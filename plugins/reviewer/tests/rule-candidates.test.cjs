@@ -14,7 +14,7 @@ function repo() {
   spawnSync('git', ['init', '-q'], { cwd: dir })
   fs.mkdirSync(path.join(dir, 'openspec/reviews'), { recursive: true })
   fs.writeFileSync(path.join(dir, 'openspec/config.yaml'), 'rules:\n  tasks:\n    - State a verification target that can fail\n')
-  return { dir, file: path.join(dir, 'openspec/reviews/rule-candidates.jsonl') }
+  return { dir, file: path.join(dir, '.agentic-reviewer/rule-candidates.jsonl') }
 }
 const run = (args, input, cwd) => spawnSync('node', [CJS, ...args], { input: input === undefined ? '' : JSON.stringify(input), cwd, encoding: 'utf8' })
 const rows = (f) => fs.readFileSync(f, 'utf8').trim().split('\n').map((l) => JSON.parse(l))

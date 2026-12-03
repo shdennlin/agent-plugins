@@ -93,19 +93,85 @@ test('quoted item followed by a trailing comment is unquoted', () => {
 })
 
 // --- --paths: the one rules/history path oracle (refactor batch D)
-const { resolvePaths } = require('../scripts/read-rules.cjs')
-test('resolvePaths: openspec repo → config.yaml target and openspec history', () => {
+const { resolvePaths, ensureRecordsDir, RECORD_FILES, MARKER_LINE } = require('../scripts/read-rules.cjs')
+test('resolvePaths: openspec repo, no records yet -> config.yaml target, records in .agentic-reviewer', () => {
   const root = mk({ 'openspec/README.md': 'x' })
   const p = resolvePaths(root)
-  assert.deepEqual(p, { git_root: root, rules_kind: 'openspec', rules_target: path.join(root, 'openspec/config.yaml'), rules_exists: false, history_path: path.join(root, 'openspec/reviews/history.jsonl') })
+  assert.equal(p.rules_kind, 'openspec'); assert.equal(p.rules_target, path.join(root, 'openspec/config.yaml')); assert.equal(p.rules_exists, false)
+  assert.equal(p.records_kind, 'agentic'); assert.equal(p.records_dir, path.join(root, '.agentic-reviewer'))
+  assert.equal(p.legacy_dir, path.join(root, 'openspec/reviews')); assert.equal(p.history_path, path.join(root, '.agentic-reviewer/history.jsonl'))
   fs.writeFileSync(path.join(root, 'openspec/config.yaml'), 'rules:\n')
   assert.equal(resolvePaths(root).rules_exists, true)
 })
-test('resolvePaths: plain repo → portable rules.yaml and .claude/reviewer history', () => {
+test('resolvePaths: new plain project -> .agentic-reviewer, legacy .claude/reviewer', () => {
   const root = mk({ 'README.md': 'x' })
   const p = resolvePaths(root)
-  assert.equal(p.rules_kind, 'portable'); assert.equal(p.rules_target, path.join(root, '.claude/reviewer/rules.yaml')); assert.equal(p.rules_exists, false)
-  assert.equal(p.history_path, path.join(root, '.claude/reviewer/history.jsonl'))
+  assert.equal(p.rules_kind, 'portable'); assert.equal(p.rules_target, path.join(root, '.claude/reviewer/rules.yaml'))
+  assert.equal(p.records_kind, 'agentic'); assert.equal(p.records_dir, path.join(root, '.agentic-reviewer'))
+  assert.equal(p.legacy_dir, path.join(root, '.claude/reviewer'))
+})
+test('resolvePaths: openspec repo with legacy history -> legacy', () => {
+  const root = mk({ 'openspec/reviews/history.jsonl': '' })
+  const p = resolvePaths(root)
+  assert.equal(p.records_kind, 'legacy'); assert.equal(p.records_dir, path.join(root, 'openspec/reviews'))
+  assert.equal(p.history_path, path.join(root, 'openspec/reviews/history.jsonl'))
+})
+test('resolvePaths: a portable rules.yaml alone is not a legacy record', () => {
+  const root = mk({ '.claude/reviewer/rules.yaml': 'tasks:\n' })
+  assert.equal(resolvePaths(root).records_kind, 'agentic')
+})
+test('resolvePaths: hand-made empty .agentic-reviewer does not split legacy history', () => {
+  const root = mk({ '.claude/reviewer/runs.jsonl': '' })
+  fs.mkdirSync(path.join(root, '.agentic-reviewer'))
+  assert.equal(resolvePaths(root).records_kind, 'legacy')
+})
+test('resolvePaths: .agentic-reviewer with a record file wins', () => {
+  const root = mk({ 'openspec/reviews/history.jsonl': '', '.agentic-reviewer/history.jsonl': '' })
+  const p = resolvePaths(root)
+  assert.equal(p.records_kind, 'agentic'); assert.equal(p.records_dir, path.join(root, '.agentic-reviewer'))
+})
+test('resolvePaths: rules file in a nested repository -> records still at the outer root', () => {
+  const root = mk({ 'openspec/config.yaml': 'rules:\n' })
+  spawnSync('git', ['init', '-q'], { cwd: path.join(root, 'openspec') })
+  const p = resolvePaths(root)
+  assert.equal(p.records_dir, path.join(root, '.agentic-reviewer')); assert.equal(p.legacy_dir, path.join(root, 'openspec/reviews'))
+})
+test('resolvePaths: AGENTIC_REVIEWER_DIR relative and absolute -> custom', () => {
+  const root = mk({ 'openspec/reviews/history.jsonl': '' })
+  const old = process.env.AGENTIC_REVIEWER_DIR
+  try {
+    process.env.AGENTIC_REVIEWER_DIR = 'records/here'
+    let p = resolvePaths(root); assert.equal(p.records_kind, 'custom'); assert.equal(p.records_dir, path.join(root, 'records/here'))
+    const abs = path.join(root, 'elsewhere'); process.env.AGENTIC_REVIEWER_DIR = abs
+    p = resolvePaths(root); assert.equal(p.records_dir, abs); assert.equal(p.history_path, path.join(abs, 'history.jsonl'))
+  } finally { if (old === undefined) delete process.env.AGENTIC_REVIEWER_DIR; else process.env.AGENTIC_REVIEWER_DIR = old }
+})
+test('ensureRecordsDir writes the marker once', () => {
+  const root = mk({ 'README.md': 'x' })
+  const p = resolvePaths(root)
+  ensureRecordsDir(p)
+  const readme = path.join(p.records_dir, 'README.md')
+  assert.equal(fs.readFileSync(readme, 'utf8').split('\n')[0], MARKER_LINE)
+  const before = fs.statSync(readme).mtimeMs
+  ensureRecordsDir(p)
+  assert.equal(fs.statSync(readme).mtimeMs, before)
+})
+test('ensureRecordsDir refuses a foreign folder', () => {
+  const root = mk({ '.agentic-reviewer/notes.txt': 'mine' })
+  assert.throws(() => ensureRecordsDir(resolvePaths(root)), /not an agentic-reviewer folder/)
+})
+test('ensureRecordsDir: a folder holding a record file but no README is ours; the marker is added back', () => {
+  const root = mk({ '.agentic-reviewer/runs.jsonl': '' })
+  const p = resolvePaths(root); ensureRecordsDir(p)
+  assert.equal(fs.readFileSync(path.join(p.records_dir, 'README.md'), 'utf8').split('\n')[0], MARKER_LINE)
+})
+test('ensureRecordsDir on a legacy folder only creates it, no marker', () => {
+  const root = mk({ 'openspec/reviews/history.jsonl': '' })
+  const p = resolvePaths(root); ensureRecordsDir(p)
+  assert.equal(fs.existsSync(path.join(p.records_dir, 'README.md')), false)
+})
+test('RECORD_FILES names every record file', () => {
+  for (const f of ['history.jsonl', 'runs.jsonl', 'launches.jsonl', 'questions.jsonl', 'labels.jsonl', 'rule-candidates.jsonl', 'harness-changes.jsonl', 'retros.jsonl']) assert.ok(RECORD_FILES.includes(f), f)
 })
 test('CLI --paths prints the JSON', () => {
   const root = mk({ 'openspec/config.yaml': 'rules:\n' })

@@ -19,7 +19,7 @@
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
-const { resolvePaths, readRules, AREAS } = require('./read-rules.cjs')
+const { resolvePaths, ensureRecordsDir, readRules, AREAS } = require('./read-rules.cjs')
 const { normalizeChange, changeId } = require('../mcp/schema.cjs')
 const { pluginVersion, headOf } = require('./record-run.cjs')
 const { extractVerification } = require('./verification.cjs')
@@ -78,7 +78,7 @@ function main() {
   const o = parseArgs(process.argv.slice(2))
   const paths = resolvePaths()
   const root = paths.git_root
-  const file = path.join(path.dirname(paths.history_path), 'launches.jsonl')
+  const file = path.join(paths.records_dir, 'launches.jsonl')
   const prior = priorAttempts(file)
   let ids = []
   try { const r = readRules(root); ids = AREAS.flatMap((a) => (r.ids && r.ids[a]) || []) } catch (e) { process.stderr.write(`start-run: rules not read: ${e.message}\n`) }
@@ -97,7 +97,7 @@ function main() {
       bytes: Object.values(files).reduce((n, b) => n + b, 0), angles: o.angles, rule_ids: ids, plugin_version: version, head: headOf(change, root),
       verification: tasksText(abs) === null ? null : extractVerification(tasksText(abs)) }
   })
-  fs.mkdirSync(path.dirname(file), { recursive: true })
+  ensureRecordsDir(paths)
   fs.appendFileSync(file, rows.map((r) => JSON.stringify(r)).join('\n') + '\n')
   process.stdout.write(JSON.stringify({ launch_id: launchId, changes: rows.map((r) => ({ change: r.change, change_id: r.change_id, attempt: r.attempt, bytes: r.bytes })) }) + '\n')
 }

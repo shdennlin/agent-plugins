@@ -11,8 +11,8 @@ const CJS = path.join(__dirname, '..', 'scripts', 'record-labels.cjs')
 function repo() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'labels-'))
   spawnSync('git', ['init', '-q'], { cwd: dir })
-  fs.mkdirSync(path.join(dir, 'openspec', 'reviews'), { recursive: true })
-  return { dir, labels: path.join(dir, 'openspec/reviews/labels.jsonl'), history: path.join(dir, 'openspec/reviews/history.jsonl') }
+  fs.mkdirSync(path.join(dir, 'openspec'), { recursive: true })
+  return { dir, labels: path.join(dir, '.agentic-reviewer/labels.jsonl'), history: path.join(dir, '.agentic-reviewer/history.jsonl') }
 }
 const run = (input, cwd) => spawnSync('node', [CJS], { input: JSON.stringify(input), cwd, encoding: 'utf8' })
 const S = (title, label, extra = {}) => ({ change: 'openspec/changes/x', roots: ['R1-1'], title, location: 'design.md §1', severity: 'HIGH', category: 'design', label, ...extra })

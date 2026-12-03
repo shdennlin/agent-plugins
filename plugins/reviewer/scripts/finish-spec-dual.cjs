@@ -34,7 +34,7 @@ const os = require('os')
 const path = require('path')
 const crypto = require('crypto')
 const { spawnSync } = require('child_process')
-const { resolvePaths } = require('./read-rules.cjs')
+const { resolvePaths, ensureRecordsDir } = require('./read-rules.cjs')
 const { normalizeChange, changeId } = require('../mcp/schema.cjs')
 const { foldFindings } = require('./fold-findings.cjs')
 
@@ -56,7 +56,7 @@ function checkpointOf(change, history) {
   const name = normalizeChange(change)
   const tokens = []
   try {
-    const file = path.join(path.dirname(resolvePaths().history_path), 'runs.jsonl')
+    const file = path.join(resolvePaths().records_dir, 'runs.jsonl')
     for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
       let r; try { r = JSON.parse(line) } catch { continue }
       if (r && r.command === 'spec-dual' && r.change === name) tokens.push(typeof r.tokens === 'number' ? r.tokens : null)
@@ -78,7 +78,7 @@ function priorRunsOf(change) {
   const id = changeId(change)
   let n = 0
   try {
-    const file = path.join(path.dirname(resolvePaths().history_path), 'runs.jsonl')
+    const file = path.join(resolvePaths().records_dir, 'runs.jsonl')
     for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
       let r; try { r = JSON.parse(line) } catch { continue }
       if (r && r.command === 'spec-dual' && typeof r.change === 'string' && changeId(r.change) === id) n++
@@ -209,8 +209,9 @@ function finish(o, input) {
   const asked = Array.isArray(applied.questions) ? applied.questions : []
   if (asked.length) {
     try {
-      const file = path.join(path.dirname(resolvePaths().history_path), 'questions.jsonl')
-      fs.mkdirSync(path.dirname(file), { recursive: true })
+      const paths = resolvePaths()
+      const file = path.join(paths.records_dir, 'questions.jsonl')
+      ensureRecordsDir(paths)
       const ts = new Date().toISOString()
       fs.appendFileSync(file, asked.map((q) => JSON.stringify({ v: 1, ts, run_id: runId, change: normalizeChange(o.change), ...(multi ? { changes: o.changes.map(normalizeChange) } : {}), ...q })).join('\n') + '\n')
       out.questions_logged = asked.length

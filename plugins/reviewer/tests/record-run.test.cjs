@@ -11,8 +11,9 @@ const SCRIPT = path.join(__dirname, '..', 'scripts', 'record-run.cjs')
 function repo(openspec = false) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'runrec-'))
   spawnSync('git', ['init', '-q'], { cwd: dir })
-  if (openspec) fs.mkdirSync(path.join(dir, 'openspec', 'reviews'), { recursive: true })
-  return { dir, runs: path.join(dir, openspec ? 'openspec/reviews/runs.jsonl' : '.claude/reviewer/runs.jsonl') }
+  if (openspec) fs.mkdirSync(path.join(dir, 'openspec'), { recursive: true })
+  fs.mkdirSync(path.join(dir, '.agentic-reviewer'), { recursive: true })
+  return { dir, runs: path.join(dir, '.agentic-reviewer/runs.jsonl') }
 }
 // a fake runtime record store: <projects>/<project>/<session>/workflows/<runId>.json
 function projects(records = {}) {
@@ -45,8 +46,10 @@ test('appends one row next to history.jsonl, with the result, the answer counts 
   assert.equal(again.status, 0, again.stderr); assert.equal(rows(runs).length, 2, 'a second run appends, never rewrites')
 })
 
-test('an openspec repo records under openspec/reviews/ like history.jsonl', () => {
-  const { dir, runs } = repo(true)
+test('an openspec repo that still has legacy records keeps writing to openspec/reviews/', () => {
+  const { dir } = repo(true)
+  fs.mkdirSync(path.join(dir, 'openspec/reviews')); fs.writeFileSync(path.join(dir, 'openspec/reviews/history.jsonl'), '')
+  const runs = path.join(dir, 'openspec/reviews/runs.jsonl')
   const r = run(['--change', 'x', '--run-id', 'wf_o', '--applied', applied()], result(), dir, { RV_PROJECTS_DIR: projects() })
   assert.equal(r.status, 0, r.stderr); assert.equal(rows(runs).length, 1)
 })
@@ -121,7 +124,7 @@ test('HEAD is read from the change\'s own directory: a change inside a nested re
   assert.notEqual(outer, innerHead)
   const r = run(['--change', 'openspec/changes/x', '--run-id', 'wf_nest'], result(), dir, { RV_PROJECTS_DIR: projects() })
   assert.equal(r.status, 0, r.stderr)
-  assert.equal(rows(runs.replace('.claude/reviewer', 'openspec/reviews'))[0].head, innerHead)
+  assert.equal(rows(runs)[0].head, innerHead)
 })
 
 test('a repository with no commit yet writes head: null and the run is still recorded', () => {
@@ -240,7 +243,7 @@ test('the run row folds round 1 the way the history log does, so its count match
 
 test('record-run reads the launch row named by --launch-id for this change', () => {
   const { dir, runs } = repo(true)
-  fs.writeFileSync(path.join(dir, 'openspec/reviews/launches.jsonl'), [
+  fs.writeFileSync(path.join(dir, '.agentic-reviewer/launches.jsonl'), [
     { launch_id: 'ln-a', change: 'openspec/changes/x', angles: ['scope'], rule_ids: [], bytes: 9 },
     { launch_id: 'ln-a', change: 'openspec/changes/y', angles: ['scope'], rule_ids: [], bytes: 99 },
   ].map((r) => JSON.stringify(r)).join('\n') + '\n')
@@ -254,7 +257,7 @@ test('the run row lists every task whose verification text changed during the ru
   const { dir, runs } = repo(true)
   fs.mkdirSync(path.join(dir, 'openspec/changes/x'), { recursive: true })
   fs.writeFileSync(path.join(dir, 'openspec/changes/x/tasks.md'), '- [ ] 1.1 Do it. Verify the function was called.\n- [ ] 1.2 Rename.\n')
-  fs.writeFileSync(path.join(dir, 'openspec/reviews/launches.jsonl'), JSON.stringify({ launch_id: 'ln-v', change: 'openspec/changes/x', angles: [], rule_ids: [], bytes: 1,
+  fs.writeFileSync(path.join(dir, '.agentic-reviewer/launches.jsonl'), JSON.stringify({ launch_id: 'ln-v', change: 'openspec/changes/x', angles: [], rule_ids: [], bytes: 1,
     verification: { '1.1': 'Verify the response status is 404.', '1.2': '' } }) + '\n')
   const r = run(['--change', 'openspec/changes/x', '--run-id', 'wf_v', '--launch-id', 'ln-v'], { rounds: 1 }, dir, { RV_PROJECTS_DIR: projects() })
   assert.equal(r.status, 0, r.stderr)

@@ -494,7 +494,7 @@ test('replaying the Step 6 command, alone in a fresh shell, logs the answered fi
   assert.equal(r.status, 0, r.stderr + r.stdout)
   const o = JSON.parse(r.stdout.trim().split('\n').pop())
   assert.equal(o.run_id, 'wf_replay-1'); assert.equal(o.settled, 2); assert.deepEqual(o.unmatched, ['gate:validate: invalid frontmatter']); assert.equal(o.recorded, true)
-  const read1 = (f) => fs.readFileSync(path.join(dir, '.claude', 'reviewer', f), 'utf8').trim().split('\n').map((x) => JSON.parse(x))
+  const read1 = (f) => fs.readFileSync(path.join(dir, '.agentic-reviewer', f), 'utf8').trim().split('\n').map((x) => JSON.parse(x))
   const written = read1('history.jsonl')
   const owner = written.find((x) => /No rollback owner/.test(x.title))
   assert.equal(owner.outcome, 'accepted'); assert.equal(owner.note, 'owned by platform')
@@ -679,4 +679,11 @@ test('the README names every file and script of the first-draft quality ruler', 
   for (const s of ['`launches.jsonl`', '`labels.jsonl`', '`rule-candidates.jsonl`', 'scripts/quality-report.cjs', 'scripts/start-run.cjs', 'scripts/check-questions.cjs',
     'scripts/record-labels.cjs', 'scripts/rule-candidates.cjs', '`verification_changes`', '`round1`', '`rule_id`', 'superseded']) assert.ok(r.includes(s), s)
   assert.match(r, /\*\*1\.24\.0\*\*/)
+})
+
+test('only read-rules.cjs names a records folder: every other script asks resolvePaths', () => {
+  const EXEMPT = new Set(['read-rules.cjs', 'setup-spec-review.sh', 'setup-result-review.sh'])   // the two setup scripts until their runs root moves
+  const bad = fs.readdirSync(path.join(ROOT, 'scripts')).filter((f) => !EXEMPT.has(f))
+    .filter((f) => /openspec\/reviews|'openspec', 'reviews'|\.claude\/reviewer\/(history|runs)|\.agentic-reviewer/.test(read(path.join('scripts', f)).replace(/^\s*\/\/.*$/gm, '')))
+  assert.deepEqual(bad, [])
 })

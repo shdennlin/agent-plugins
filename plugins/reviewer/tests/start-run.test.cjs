@@ -23,7 +23,7 @@ function repo(files) {
   return dir
 }
 const run = (args, cwd) => spawnSync('node', [CJS, ...args], { cwd, encoding: 'utf8' })
-const launches = (dir) => fs.readFileSync(path.join(dir, 'openspec', 'reviews', 'launches.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+const launches = (dir) => fs.readFileSync(path.join(dir, '.agentic-reviewer', 'launches.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
 
 const CHANGE = {
   'openspec/config.yaml': 'rules:\n  tasks:\n    - State a verification target that can fail\n',

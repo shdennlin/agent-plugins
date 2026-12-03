@@ -124,7 +124,7 @@ function main() {
     if (argv[i] === '--root') root = argv[++i]
     else throw new Error(`unknown argument: ${argv[i]}`)
   }
-  const dir = path.dirname(resolvePaths(root).history_path)
+  const dir = resolvePaths(root).records_dir
   const names = { runs: 'runs.jsonl', launches: 'launches.jsonl', history: 'history.jsonl', labels: 'labels.jsonl', harness: 'harness-changes.jsonl' }
   const read = Object.fromEntries(Object.entries(names).map(([k, f]) => [k, readJsonl(path.join(dir, f))]))
   const report = buildQualityReport(Object.fromEntries(Object.entries(read).map(([k, v]) => [k, v.rows])))

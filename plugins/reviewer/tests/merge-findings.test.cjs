@@ -219,7 +219,7 @@ function tempRepo() {
   }
   const mf = path.join(runDir, 'manifest.json')
   fs.writeFileSync(mf, JSON.stringify({ ...readJson(mf), working_directory: repo }, null, 2))
-  return { repo, runDir, history: path.join(repo, '.claude', 'reviewer', 'history.jsonl') }
+  return { repo, runDir, history: path.join(repo, '.agentic-reviewer', 'history.jsonl') }
 }
 
 test('CLI writes merged.json and logs through log-findings.sh with locations', (t) => {
@@ -229,7 +229,7 @@ test('CLI writes merged.json and logs through log-findings.sh with locations', (
   const r = spawnSync('node', [SCRIPT, runDir, '--change', 'demo', '--round', '2', '--log-script', LOG_SCRIPT], { encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
   assert.ok(fs.existsSync(path.join(runDir, 'merged.json')))
-  assert.match(r.stdout, /logged 1 finding\(s\) to \.claude\/reviewer\/history\.jsonl/)
+  assert.match(r.stdout, /logged 1 finding\(s\) to \.agentic-reviewer\/history\.jsonl/)
   const rows = fs.readFileSync(history, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
   assert.equal(rows.length, 1)
   assert.equal(rows[0].locations.length, 2)

@@ -11,7 +11,7 @@ const SCRIPT = path.join(__dirname, '..', 'scripts', 'finish-spec-dual.cjs')
 function repo() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'finish-'))
   spawnSync('git', ['init', '-q'], { cwd: dir })
-  const d = path.join(dir, '.claude', 'reviewer')
+  const d = path.join(dir, '.agentic-reviewer')
   return { dir, history: path.join(d, 'history.jsonl'), runs: path.join(d, 'runs.jsonl'), questions: path.join(d, 'questions.jsonl') }
 }
 function projects(records = {}) {

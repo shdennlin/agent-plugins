@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regression test for scripts/log-findings.cjs (history row v3):
 # rows are validated (engine vocabulary, integer round), completed (v, ts, engines, locations, pattern,
-# run_id) and appended all-or-nothing under <git-root>/.claude/reviewer/history.jsonl. No Claude, no network.
+# run_id) and appended all-or-nothing under <git-root>/.agentic-reviewer/history.jsonl. No Claude, no network.
 #
 #   bash plugins/reviewer/tests/log-findings.test.sh
 set -euo pipefail
@@ -26,7 +26,7 @@ fail() { echo "ASSERT FAIL: $*" >&2; exit 1; }
 ]
 JSON
 
-OUT=".claude/reviewer/history.jsonl"
+OUT=".agentic-reviewer/history.jsonl"
 [[ -f "$OUT" ]] || fail "expected $OUT to exist"
 [[ "$(wc -l <"$OUT" | tr -d ' ')" == "3" ]] || fail "expected 3 rows, got $(wc -l <"$OUT")"
 [[ "$(jq -r '.engine' "$OUT" | paste -sd, -)" == "claude,code-review,claude" ]] || fail "engine column mismatch"
@@ -40,7 +40,7 @@ jq -e 'select(.source=="result" and .change=="openspec/changes/demo" and .round=
 "$SCRIPT" --change "openspec/changes/demo" --source result --round 2 <<'JSON' >"$TMP/out2.txt" 2>"$TMP/err.txt"
 [{"severity":"low","title":"no engine field","location":"x.py","category":"coverage"},{"severity":"LOW","title":"","location":"x.py","category":"coverage","engine":"claude"}]
 JSON
-grep -q "logged 1 finding(s) to .claude/reviewer/history.jsonl (1 rejected)" "$TMP/out2.txt" || fail "row-level logging summary (got: $(cat "$TMP/out2.txt"))"
+grep -q "logged 1 finding(s) to .agentic-reviewer/history.jsonl (1 rejected)" "$TMP/out2.txt" || fail "row-level logging summary (got: $(cat "$TMP/out2.txt"))"
 grep -q "row 1 rejected: title" "$TMP/err.txt" || fail "rejection names the row and field (got: $(cat "$TMP/err.txt"))"
 [[ "$(tail -1 "$OUT" | jq -r '.engine + " " + .severity')" == "claude LOW" ]] || fail "engine default and severity case"
 [[ "$(wc -l <"$OUT" | tr -d ' ')" == "4" ]] || fail "one row appended from the second batch"

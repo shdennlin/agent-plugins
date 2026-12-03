@@ -3,7 +3,7 @@
 // schema-v3 rows (mcp/schema.cjs HISTORY_ROW). Every row is completed (v, ts, normalized change,
 // source, integer round, run_id, engines, structured locations, pattern, outcome) and validated;
 // an invalid row is dropped and named, the rest are appended. Target:
-// <git-root>/openspec/reviews/history.jsonl when openspec/ exists, else <git-root>/.claude/reviewer/history.jsonl.
+// <records folder>/history.jsonl, as read-rules.cjs#resolvePaths decides it (.agentic-reviewer/, or a legacy folder until migrated).
 //
 //   log-findings.cjs --change <id> --source <spec|result|spec-dual> [--round <N>] [--run-id <id>]
 //                    [--outcome <default>] [--outcomes <file.json>] < rows.json
@@ -13,6 +13,7 @@
 'use strict'
 const fs = require('fs')
 const path = require('path')
+const { resolvePaths, ensureRecordsDir } = require('./read-rules.cjs')
 const { execSync } = require('child_process')
 const { validateHistoryRow, normalizeChange, ENGINES, OUTCOMES } = require('../mcp/schema.cjs')
 
@@ -36,9 +37,7 @@ Null or missing writes no key; a value that breaks the rules makes that row inva
 function gitRoot(cwd) {
   try { return execSync('git rev-parse --show-toplevel', { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch { return cwd }
 }
-function historyPath(root) {
-  return fs.existsSync(path.join(root, 'openspec')) ? path.join(root, 'openspec', 'reviews', 'history.jsonl') : path.join(root, '.claude', 'reviewer', 'history.jsonl')
-}
+function historyPath(root) { return resolvePaths(root).history_path }
 
 // Engine names as stored: the closed vocabulary, the retired aliases mapped, anything else → other:<lowercased>.
 const LEGACY = { 'claude-result': 'claude', '': null }
@@ -197,8 +196,9 @@ function main(argv) {
   })
   if (rows.length && !kept.length) { process.stderr.write(`log-findings: every row rejected; nothing appended\n`); return 1 }
   const root = gitRoot(process.cwd())
-  const out = historyPath(root)
-  fs.mkdirSync(path.dirname(out), { recursive: true })
+  const paths = resolvePaths(root)
+  const out = paths.history_path
+  try { ensureRecordsDir(paths) } catch (e) { process.stderr.write(`log-findings: ${e.message}\n`); return 1 }
   if (kept.length) fs.appendFileSync(out, kept.map((r) => JSON.stringify(r)).join('\n') + '\n')
   process.stdout.write(`logged ${kept.length} finding(s) to ${path.relative(root, out)}${rejected ? ` (${rejected} rejected)` : ''}\n`)
   return 0

@@ -12,7 +12,7 @@ const CJS = path.join(__dirname, '..', 'scripts', 'log-findings.cjs')
 function repo() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'logf-'))
   execSync('git init -q', { cwd: dir })
-  return { dir, history: path.join(dir, '.claude', 'reviewer', 'history.jsonl') }
+  return { dir, history: path.join(dir, '.agentic-reviewer', 'history.jsonl') }
 }
 const run = (script, args, input, cwd) => spawnSync('node', [script, ...args], { input, cwd, encoding: 'utf8' })
 const rows = (p) => fs.readFileSync(p, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
@@ -22,7 +22,7 @@ test('completes partial rows to v3 and appends them', () => {
   const { dir, history } = repo()
   const r = run(CJS, ['--change', './openspec/changes/x/', '--source', 'result', '--round', '1', '--run-id', 'r9'], JSON.stringify([good(), good({ pattern: 'int(', locations: ['a.py:f', 'b.py:g'] }), good({ engine: 'other:my-skill' })]), dir)
   assert.equal(r.status, 0, r.stderr)
-  assert.match(r.stdout, /^logged 3 finding\(s\) to \.claude\/reviewer\/history\.jsonl/)
+  assert.match(r.stdout, /^logged 3 finding\(s\) to \.agentic-reviewer\/history\.jsonl/)
   const rs = rows(history)
   assert.equal(rs.length, 3)
   assert.equal(rs[0].v, 3); assert.equal(rs[0].round, 1); assert.equal(rs[0].change, 'openspec/changes/x'); assert.equal(rs[0].run_id, 'r9')
@@ -41,7 +41,7 @@ test('invalid rows are dropped and named; valid rows in the same batch are still
   const r = run(CJS, ['--change', 'x', '--source', 'result', '--round', '1'], JSON.stringify([good(), good({ severity: 'BLOCKER' }), good({ title: '' })]), dir)
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stderr, /row 1 rejected: severity/); assert.match(r.stderr, /row 2 rejected: title/)
-  assert.match(r.stdout, /^logged 1 finding\(s\) to \.claude\/reviewer\/history\.jsonl \(2 rejected\)$/m)
+  assert.match(r.stdout, /^logged 1 finding\(s\) to \.agentic-reviewer\/history\.jsonl \(2 rejected\)$/m)
   assert.equal(rows(history).length, 1)
 })
 test('rows are normalized before validation: engine default, other: prefix, severity case, engines dedupe', () => {
@@ -62,9 +62,13 @@ test('a batch with no valid row exits 1 and appends nothing', () => {
   const r = run(CJS, ['--change', 'x', '--source', 'result', '--round', '1'], JSON.stringify([good({ title: '' })]), dir)
   assert.equal(r.status, 1); assert.ok(!fs.existsSync(history))
 })
-test('openspec repos log under openspec/reviews/history.jsonl', () => {
+test('openspec repos with legacy records keep logging under openspec/reviews/history.jsonl; a new one logs under .agentic-reviewer', () => {
   const { dir } = repo(); fs.mkdirSync(path.join(dir, 'openspec'))
-  const r = run(CJS, ['--change', 'x', '--source', 'spec', '--round', '1'], JSON.stringify([good()]), dir)
+  let r = run(CJS, ['--change', 'x', '--source', 'spec', '--round', '1'], JSON.stringify([good()]), dir)
+  assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /\.agentic-reviewer\/history\.jsonl/)
+  assert.match(fs.readFileSync(path.join(dir, '.agentic-reviewer/README.md'), 'utf8'), /^<!-- agentic-reviewer records -->/)
+  const { dir: old } = repo(); fs.mkdirSync(path.join(old, 'openspec/reviews'), { recursive: true }); fs.writeFileSync(path.join(old, 'openspec/reviews/history.jsonl'), '')
+  r = run(CJS, ['--change', 'x', '--source', 'spec', '--round', '1'], JSON.stringify([good()]), old)
   assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /openspec\/reviews\/history\.jsonl/)
 })
 test('empty stdin and a non-array are errors; an empty array logs nothing with exit 0', () => {

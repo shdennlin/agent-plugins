@@ -25,7 +25,7 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const { execFileSync } = require('child_process')
-const { resolvePaths } = require('./read-rules.cjs')
+const { resolvePaths, ensureRecordsDir } = require('./read-rules.cjs')
 const { normalizeChange } = require('../mcp/schema.cjs')
 const { foldFindings } = require('./fold-findings.cjs')
 const { extractVerification, diffVerification } = require('./verification.cjs')
@@ -87,7 +87,7 @@ function tasksNow(change) {
 // The launch row start-run.cjs wrote for this run and change, or null.
 function launchRow(launchId, change) {
   if (typeof launchId !== 'string' || !launchId.trim()) return null
-  const file = path.join(path.dirname(resolvePaths().history_path), 'launches.jsonl')
+  const file = path.join(resolvePaths().records_dir, 'launches.jsonl')
   let text = ''
   try { text = fs.readFileSync(file, 'utf8') } catch { return null }
   const name = normalizeChange(change)
@@ -216,8 +216,9 @@ if (require.main === module) {
   if (!record && /^wf_/.test(o.runId)) process.stderr.write(`record-run: no runtime record for ${o.runId}; tokens, duration, agents and model are left null\n`)
   let row
   try { row = buildRow(o, input, applied, record, new Date().toISOString(), { plugin_version: pluginVersion(), head: headOf(o.change, resolvePaths().git_root), launch: launchRow(o.launchId, o.change), tasksNow: tasksNow(o.change) }) } catch (e) { fail(e.message) }
-  const file = path.join(path.dirname(resolvePaths().history_path), 'runs.jsonl')
-  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const paths = resolvePaths()
+  const file = path.join(paths.records_dir, 'runs.jsonl')
+  try { ensureRecordsDir(paths) } catch (e) { fail(e.message) }
   fs.appendFileSync(file, JSON.stringify(row) + '\n')
   process.stdout.write(`recorded run ${o.runId} → ${file}\n`)
 }

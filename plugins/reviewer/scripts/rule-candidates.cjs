@@ -14,10 +14,10 @@
 
 const fs = require('fs')
 const path = require('path')
-const { resolvePaths, readRules, ruleId, AREAS } = require('./read-rules.cjs')
+const { resolvePaths, ensureRecordsDir, readRules, ruleId, AREAS } = require('./read-rules.cjs')
 
 const STATUSES = ['pending', 'adopted', 'rejected']
-const fileOf = () => path.join(path.dirname(resolvePaths().history_path), 'rule-candidates.jsonl')
+const fileOf = () => path.join(resolvePaths().records_dir, 'rule-candidates.jsonl')
 
 function latest(file) {
   const out = new Map()
@@ -46,7 +46,7 @@ function add(file, input) {
     const row = { v: 1, ts, id, area: c.area, text: c.text.trim(), changes: Number.isInteger(c.changes) ? c.changes : null, status: 'pending' }
     known.set(id, row); added.push(row)
   })
-  if (added.length) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.appendFileSync(file, added.map((r) => JSON.stringify(r)).join('\n') + '\n') }
+  if (added.length) { ensureRecordsDir(resolvePaths()); fs.appendFileSync(file, added.map((r) => JSON.stringify(r)).join('\n') + '\n') }
   return { out: { added, skipped }, bad }
 }
 
