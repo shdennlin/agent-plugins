@@ -723,3 +723,15 @@ test('analyst output schema names every attribution target and keeps counted and
   assert.match(t, /never quote|more than one sentence/i)
   assert.match(t, /^model: sonnet$/m)
 })
+
+test('retro.md: tools, help flags, never edits, reminds rather than runs /insights unasked', () => {
+  const t = body('retro.md')
+  for (const tool of ['Bash', 'Task', 'AskUserQuestion', 'Read']) assert.ok(frontmatter(t).allowedTools.includes(tool), tool)
+  assert.match(t, /--days/); assert.match(t, /--no-record/)
+  assert.match(t, /do not edit|never edits/i)
+  assert.match(t, /never runs? `?\/insights`? (unasked|without)/i)
+  for (const s of ['retro-inventory.cjs', 'retro-extract.cjs', 'record-retro.cjs', 'reviewer:retro-analyst', 'templates/retro-criteria.md']) assert.ok(t.includes(s), s)
+})
+test('every command has a Codex skill stub', () => {
+  for (const f of CMDS) assert.ok(fs.existsSync(path.join(ROOT, 'skills', f.replace(/\.md$/, ''), 'SKILL.md')), f)
+})

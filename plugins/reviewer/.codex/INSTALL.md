@@ -48,6 +48,7 @@ What each command can do under Codex (Claude Code's Task, Skill, Workflow and pl
 | `result` | ✓ without `-c` | one reviewer follows `templates/result-angle-prompt.md` and writes `<run_dir>/single.json` in place of the `report_review` tool; `-c <engine>` is ignored (no Skill tool) |
 | `spec` | untested / best effort | the orchestrator prompt (`agents/spec-orchestrator.md`) is written for parallel Agent fan-out and a typed fixer; under Codex it has to run as one reviewer in one session, which nobody has measured yet |
 | `spec-dual` | ✗ | needs Claude Code's Workflow tool and the `codex:codex-rescue` agent; use `$spec` instead |
+| `retro` | partly | the scripts run; each facet is analysed in the same session (no Task tool), and the session facets are skipped (no `/insights`) |
 
 
 `/reviewer:result -c <engine>` invokes a second review skill through Claude Code's Skill
