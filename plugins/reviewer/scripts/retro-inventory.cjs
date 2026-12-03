@@ -50,7 +50,7 @@ function instructionCommits(root, rulesTarget, from) {
   return out
 }
 
-function plan(counts, sessions, insights, lastRetro) {
+function plan(counts, sessions, insights, lastRetro, commits) {
   const q = counts.questions, r = counts.runs, s = sessions.length
   const p = (facet, include, reason) => ({ facet, include, reason })
   return [
@@ -59,7 +59,9 @@ function plan(counts, sessions, insights, lastRetro) {
     p('friction', (insights.state === 'ok' || insights.state === 'stale') && insights.covered >= 1,
       s === 0 ? 'no session in the window' : `/insights ${insights.state}: ${insights.covered} of ${insights.project_sessions} sessions have a facet`),
     p('entry-points', s >= 1, `${s} session${s === 1 ? '' : 's'} in the window`),
-    p('last-retro', Boolean(lastRetro), lastRetro ? `last retro ${lastRetro.ts}` : 'no earlier retro'),
+    // an earlier retro alone is not a reason: with nothing new in the window there is nothing to compare it with
+    p('last-retro', Boolean(lastRetro) && (counts.history + counts.runs + counts.questions + counts.labels + commits > 0),
+      !lastRetro ? 'no earlier retro' : `last retro ${lastRetro.ts}; ${commits} instruction commit${commits === 1 ? '' : 's'} and ${counts.history + counts.runs + counts.questions + counts.labels} record rows since`),
   ]
 }
 
@@ -90,6 +92,7 @@ async function inventory({ root, days = null, from: givenFrom = null, now = new 
   const labelCounts = {}
   for (const l of labels) if (l.label) labelCounts[l.label] = (labelCounts[l.label] || 0) + 1
 
+  const commits = instructionCommits(root, paths.rules_target, from)
   const sessions = await readSessions(sessionDir(root, home), from, now)
   const insights = readInsights(root, sessions.map((s) => s.session_id), from, now, home)
   const commands = {}
@@ -99,7 +102,7 @@ async function inventory({ root, days = null, from: givenFrom = null, now = new 
     window: { from, to: now, source },
     records_dir: paths.records_dir,
     counts,
-    instruction_commits: instructionCommits(root, paths.rules_target, from),
+    instruction_commits: commits,
     signals: {
       settled_before: settled.slice(-50).map((r) => ({ change_id: changeId(r.change || ''), run_id: r.run_id ?? null, title: r.title ?? null, pattern: r.pattern ?? null, location: r.location ?? null })),
       rules_violated: Object.entries(byRule).map(([rule_id, count]) => ({ rule_id, count })).sort((a, b) => b.count - a.count || (a.rule_id < b.rule_id ? -1 : 1)),
@@ -109,7 +112,7 @@ async function inventory({ root, days = null, from: givenFrom = null, now = new 
     },
     sessions: { n: sessions.length, commands, asked: sessions.reduce((n, s) => n + s.asked, 0) },
     insights: { state: insights.state, newest: insights.newest, project_sessions: insights.project_sessions, covered: insights.covered, unreadable: insights.unreadable },
-    plan: plan(counts, sessions, insights, lastRetro),
+    plan: plan(counts, sessions, insights, lastRetro, commits.length),
   }
 }
 

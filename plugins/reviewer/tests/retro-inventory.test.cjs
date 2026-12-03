@@ -144,3 +144,17 @@ test('plan includes a facet when its data is there, and says why', () => {
   assert.equal(by.reviewer.include, true); assert.equal(by['entry-points'].include, true); assert.equal(by['last-retro'].include, true)
   assert.equal(by.friction.include, false); assert.match(by.friction.reason, /missing|stale|no session/)
 })
+
+test('an earlier retro alone does not plan last-retro when the window holds nothing (no agent, no new row)', () => {
+  const root = project({ 'retros.jsonl': [{ v: 1, ts: '2026-10-01T00:00:00.000Z' }] })
+  const o = inv(root, home(root), '--days', '30')
+  assert.ok(o.plan.every((p) => p.include === false), JSON.stringify(o.plan))
+})
+test('a facets file whose JSON is not an object is unreadable, not a crash', () => {
+  const root = project()
+  const meta = [{ session_id: 's1', project_path: root, start_time: '2026-12-01T00:00:00Z' }]
+  const h = home(root, { meta }); fs.mkdirSync(path.join(h, '.claude/usage-data/facets'), { recursive: true })
+  fs.writeFileSync(path.join(h, '.claude/usage-data/facets/s1.json'), '"abc"')
+  const r = readInsights(root, ['s1'], '2026-11-03T00:00:00Z', NOW, h)
+  assert.equal(r.unreadable, 1)
+})

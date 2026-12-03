@@ -78,7 +78,7 @@ function readInsights(gitRoot, sessionIds, from, to, home = os.homedir()) {
     if (!fs.existsSync(file)) continue
     res.covered++
     const f = readJson(file)
-    if (!f || !FACET_KEYS.every((k) => k in f)) { res.unreadable++; continue }
+    if (!f || typeof f !== 'object' || Array.isArray(f) || !FACET_KEYS.every((k) => k in f)) { res.unreadable++; continue }
     res.sessions.push({ session_id: id, friction_counts: f.friction_counts, friction_detail: f.friction_detail ?? null, brief_summary: f.brief_summary })
   }
   const thin = res.project_sessions > 0 && res.covered / res.project_sessions < 0.5
