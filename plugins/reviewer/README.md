@@ -11,7 +11,8 @@ Architecture overview (plain-language, mechanism and evidence views, as of 1.22.
 | `/reviewer:spec [path...] [--fix]` | Review specs before implementation |
 | `/reviewer:spec-dual [path...] [-n N] [--no-explore]` | Dual-engine (Claude + Codex) spec review, looped to MEDIUM-clean |
 | `/reviewer:result [path...] [--base branch] [--angles list] [-c level\|skill] [--fix [all]]` | Review implementation against specs, multi-angle by default; add a second engine (built-in `/code-review` or any review skill) with `-c` |
-| `/reviewer:init [--dry-run/-n]` | Inject reviewer rules into openspec/config.yaml |
+| `/reviewer:init [--dry-run/-n] [--migrate-records]` | Inject reviewer rules into openspec/config.yaml; move old records into `.agentic-reviewer/` |
+| `/reviewer:retro [--days N] [--no-record]` | Look back over the review records and session facets; suggest which instructions to improve, with evidence |
 
 ## Usage
 
@@ -345,6 +346,28 @@ In `/reviewer:spec-dual` the answers given at Step 5 (fix, accept, dismiss or de
 
 Two seeded harnesses measure the pipeline rather than trust it: `tests/recall/run.mjs` reviews a scratch repo with seven known code bugs through `/reviewer:result`, `tests/spec-recall/run.mjs` reviews a scratch Spectra change with eight known spec defects (six from the first measurement, plus a platform one and a composition one added 2026-12-01, so the old 0.94 recall is not comparable) through `/reviewer:spec`; both report recall per seed, extra findings, and what verification refuted (a refuted seed hit fails the run). Run them against a renamed copy of the plugin (`.claude-plugin/plugin.json` name `reviewer-dev`, typed agent names rewritten to `reviewer-dev:`, MCP tool prefix `mcp__plugin_reviewer_review__` rewritten to `mcp__plugin_reviewer-dev_review__` in templates and agents), because an installed plugin named `reviewer` shadows both the typed agents and the MCP tools of a `--plugin-dir`.
 
+### Retro
+
+`/reviewer:retro` reads what the reviewer recorded and suggests where the project's agent instructions, the reviewer
+itself or an entry point keep falling short. It proposes; it never edits a file.
+
+1. **Inventory** (`scripts/retro-inventory.cjs`, no tokens): the window (since the last retro, else 30 days, or
+   `--days N`), what the records hold in it, cheap signals (rules violated, decided findings, labels, findings settled
+   in an earlier run), typed slash commands per session, whether `/insights` has covered the window, and a plan of
+   facets worth reading. Instruction changes come from `git log` (agent instructions files, `.claude/`, the rules file).
+2. **`/insights`**: when its facets are missing or old, retro asks before running it; it never runs it unasked.
+3. **Plan**: one question to confirm the facets: `instructions`, `reviewer`, `friction`, `entry-points`, `last-retro`.
+4. **Analyse**: `scripts/retro-extract.cjs` writes a small JSON per facet, and one `retro-analyst` agent (Sonnet) reads
+   it with `templates/retro-criteria.md`: question classes (A scope or design decision, B defect a careful author could
+   find alone, C process or reviewer error, with premises as a subset of A) and an attribution to `reviewer`,
+   `project-instructions`, `entry-point` or `none`.
+5. **Record**: `scripts/record-retro.cjs` appends one row to `retros.jsonl` (the suggestions, their targets and evidence
+   ids, and numeric signals; no observation text). `--no-record` skips it.
+6. **Report**: suggestions grouped by target and ranked by evidence, counted numbers kept apart from judgements.
+
+`last-retro` compares the previous row's suggestions and signals with what changed since, so a later retro can say
+whether a suggestion was acted on and whether anything moved.
+
 ## Where records live
 
 Every record the reviewer writes goes to one folder, **`.agentic-reviewer/`** at the git root, the same in every
@@ -428,6 +451,7 @@ See [`.codex/INSTALL.md`](.codex/INSTALL.md) for Codex-native installation via s
 
 ## Changelog
 
+- **1.25.0** (unreleased) — records move to `.agentic-reviewer/` at the git root (legacy folders are read and written until `/reviewer:init --migrate-records` moves them; `AGENTIC_REVIEWER_DIR` overrides; every record write refuses a symlinked file); new `/reviewer:retro` (inventory, per-facet extracts, a Sonnet analyst per facet, `retros.jsonl`).
 - **1.24.0** — the first-draft quality ruler: launch rows, rule ids, per-change filing of several-change runs, the ruler and `round1` on the run row, history by changes, question checks before asking, labels, `quality-report.cjs`, verification changes, and rule candidates that wait for a paired probe; plus the per-role token split, the third-run checkpoint and `history-report.cjs` from earlier on the branch.
 - **1.23.0** — a human answer reaches the log: the Step 5 answers of `/reviewer:spec-dual` (fix, accept or defer, with an optional one-line `note`) settle the `escalated` rows of their root before the rounds are folded and logged, in one call to `scripts/finish-spec-dual.cjs` (`apply-answers.cjs`, then `fold-findings.cjs` and `log-findings.cjs`, then `record-run.cjs`); new outcome `accepted` (kept out of `--from-history` rule candidates); history findings carry `root` in the workflow output; spec-dual rows carry the Workflow `runId` as `run_id` and every run appends a `runs.jsonl` row (tokens, duration and agents read from the runtime's `wf_*.json`, null when absent); `settle-findings.cjs` exits 1 and names the filter when nothing matches; `log-findings.cjs` rejects an empty `--run-id`.
 - **1.22.1** — `verify_review` refuses a symlinked `verify/` directory (a pre-placed link would have let a verifier batch be written outside the run dir); the verify directory is lstat-checked and realpath-confirmed before the write.
