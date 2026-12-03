@@ -687,3 +687,8 @@ test('only read-rules.cjs names a records folder: every other script asks resolv
     .filter((f) => /openspec\/reviews|'openspec', 'reviews'|\.claude\/reviewer\/(history|runs)|\.agentic-reviewer/.test(read(path.join('scripts', f)).replace(/^\s*\/\/.*$/gm, '')))
   assert.deepEqual(bad, [])
 })
+
+test('record files are written only through appendRecord (no direct appendFileSync in scripts)', () => {
+  const bad = fs.readdirSync(path.join(ROOT, 'scripts')).filter((f) => f.endsWith('.cjs') && /appendFileSync\(/.test(read(path.join('scripts', f))))
+  assert.deepEqual(bad, [])
+})

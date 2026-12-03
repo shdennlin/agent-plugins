@@ -19,7 +19,7 @@
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
-const { resolvePaths, ensureRecordsDir, readRules, AREAS } = require('./read-rules.cjs')
+const { resolvePaths, appendRecord, readRules, AREAS } = require('./read-rules.cjs')
 const { normalizeChange, changeId } = require('../mcp/schema.cjs')
 const { pluginVersion, headOf } = require('./record-run.cjs')
 const { extractVerification } = require('./verification.cjs')
@@ -97,8 +97,7 @@ function main() {
       bytes: Object.values(files).reduce((n, b) => n + b, 0), angles: o.angles, rule_ids: ids, plugin_version: version, head: headOf(change, root),
       verification: tasksText(abs) === null ? null : extractVerification(tasksText(abs)) }
   })
-  ensureRecordsDir(paths)
-  fs.appendFileSync(file, rows.map((r) => JSON.stringify(r)).join('\n') + '\n')
+  appendRecord(paths, 'launches.jsonl', rows.map((r) => JSON.stringify(r)).join('\n') + '\n')
   process.stdout.write(JSON.stringify({ launch_id: launchId, changes: rows.map((r) => ({ change: r.change, change_id: r.change_id, attempt: r.attempt, bytes: r.bytes })) }) + '\n')
 }
 

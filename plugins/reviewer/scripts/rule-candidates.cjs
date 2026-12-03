@@ -14,7 +14,7 @@
 
 const fs = require('fs')
 const path = require('path')
-const { resolvePaths, ensureRecordsDir, readRules, ruleId, AREAS } = require('./read-rules.cjs')
+const { resolvePaths, appendRecord, readRules, ruleId, AREAS } = require('./read-rules.cjs')
 
 const STATUSES = ['pending', 'adopted', 'rejected']
 const fileOf = () => path.join(resolvePaths().records_dir, 'rule-candidates.jsonl')
@@ -46,7 +46,7 @@ function add(file, input) {
     const row = { v: 1, ts, id, area: c.area, text: c.text.trim(), changes: Number.isInteger(c.changes) ? c.changes : null, status: 'pending' }
     known.set(id, row); added.push(row)
   })
-  if (added.length) { ensureRecordsDir(resolvePaths()); fs.appendFileSync(file, added.map((r) => JSON.stringify(r)).join('\n') + '\n') }
+  if (added.length) { appendRecord(resolvePaths(), 'rule-candidates.jsonl', added.map((r) => JSON.stringify(r)).join('\n') + '\n') }
   return { out: { added, skipped }, bad }
 }
 
@@ -68,7 +68,7 @@ function main() {
     if (typeof evidence !== 'string' || !evidence.trim()) throw new Error('--evidence is required: say what the paired probe showed')
     const cur = latest(file).get(id)
     if (!cur) throw new Error(`no candidate ${id}`)
-    fs.appendFileSync(file, JSON.stringify({ ...cur, v: 1, ts: new Date().toISOString(), status, evidence: evidence.trim() }) + '\n')
+    appendRecord(resolvePaths(), 'rule-candidates.jsonl', JSON.stringify({ ...cur, v: 1, ts: new Date().toISOString(), status, evidence: evidence.trim() }) + '\n')
     process.stdout.write(`${id} ${status}\n`)
     return 0
   }

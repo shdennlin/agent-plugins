@@ -34,7 +34,7 @@ const os = require('os')
 const path = require('path')
 const crypto = require('crypto')
 const { spawnSync } = require('child_process')
-const { resolvePaths, ensureRecordsDir } = require('./read-rules.cjs')
+const { resolvePaths, ensureRecordsDir, appendRecord } = require('./read-rules.cjs')
 const { normalizeChange, changeId } = require('../mcp/schema.cjs')
 const { foldFindings } = require('./fold-findings.cjs')
 
@@ -213,7 +213,7 @@ function finish(o, input) {
       const file = path.join(paths.records_dir, 'questions.jsonl')
       ensureRecordsDir(paths)
       const ts = new Date().toISOString()
-      fs.appendFileSync(file, asked.map((q) => JSON.stringify({ v: 1, ts, run_id: runId, change: normalizeChange(o.change), ...(multi ? { changes: o.changes.map(normalizeChange) } : {}), ...q })).join('\n') + '\n')
+      appendRecord(paths, 'questions.jsonl', asked.map((q) => JSON.stringify({ v: 1, ts, run_id: runId, change: normalizeChange(o.change), ...(multi ? { changes: o.changes.map(normalizeChange) } : {}), ...q })).join('\n') + '\n')
       out.questions_logged = asked.length
     } catch (e) { out.questionsError = firstLine(e.message) || 'questions.jsonl could not be written'; failed = true }
   }

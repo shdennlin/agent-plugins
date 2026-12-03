@@ -14,7 +14,7 @@
 
 const fs = require('fs')
 const path = require('path')
-const { resolvePaths, ensureRecordsDir } = require('./read-rules.cjs')
+const { resolvePaths, ensureRecordsDir, appendRecord } = require('./read-rules.cjs')
 const { normalizeChange, changeId } = require('../mcp/schema.cjs')
 const { pluginVersion } = require('./record-run.cjs')
 
@@ -48,7 +48,7 @@ function main() {
   const file = path.join(paths.records_dir, 'labels.jsonl')
   if (rows.length) {
     ensureRecordsDir(paths)
-    fs.appendFileSync(file, rows.map((r) => JSON.stringify(r)).join('\n') + '\n')
+    appendRecord(paths, 'labels.jsonl', rows.map((r) => JSON.stringify(r)).join('\n') + '\n')
   }
   process.stdout.write(`recorded ${rows.length} label(s) → ${file}\n`)
   for (const b of bad) process.stderr.write(`record-labels: rejected ${b}\n`)

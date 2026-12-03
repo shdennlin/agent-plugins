@@ -25,7 +25,7 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const { execFileSync } = require('child_process')
-const { resolvePaths, ensureRecordsDir } = require('./read-rules.cjs')
+const { resolvePaths, ensureRecordsDir, appendRecord } = require('./read-rules.cjs')
 const { normalizeChange } = require('../mcp/schema.cjs')
 const { foldFindings } = require('./fold-findings.cjs')
 const { extractVerification, diffVerification } = require('./verification.cjs')
@@ -219,7 +219,7 @@ if (require.main === module) {
   const paths = resolvePaths()
   const file = path.join(paths.records_dir, 'runs.jsonl')
   try { ensureRecordsDir(paths) } catch (e) { fail(e.message) }
-  fs.appendFileSync(file, JSON.stringify(row) + '\n')
+  try { appendRecord(paths, 'runs.jsonl', JSON.stringify(row) + '\n') } catch (e) { fail(e.message) }
   process.stdout.write(`recorded run ${o.runId} → ${file}\n`)
 }
 module.exports = { buildRow, costSplit, pluginVersion, headOf }

@@ -93,7 +93,7 @@ test('quoted item followed by a trailing comment is unquoted', () => {
 })
 
 // --- --paths: the one rules/history path oracle (refactor batch D)
-const { resolvePaths, ensureRecordsDir, RECORD_FILES, MARKER_LINE } = require('../scripts/read-rules.cjs')
+const { resolvePaths, ensureRecordsDir, appendRecord, RECORD_FILES, MARKER_LINE } = require('../scripts/read-rules.cjs')
 test('resolvePaths: openspec repo, no records yet -> config.yaml target, records in .agentic-reviewer', () => {
   const root = mk({ 'openspec/README.md': 'x' })
   const p = resolvePaths(root)
@@ -224,4 +224,26 @@ test('every rule gets a stable id: its area plus six hex digits of its text, ali
 test('no rules file: ids are empty lists', () => {
   const r = readRules(mk({}))
   assert.deepEqual(r.ids, { proposal: [], specs: [], design: [], tasks: [] })
+})
+
+test('appendRecord appends to a record file and creates the folder with its marker', () => {
+  const root = mk({ 'README.md': 'x' })
+  appendRecord(resolvePaths(root), 'runs.jsonl', '{"a":1}\n'); appendRecord(resolvePaths(root), 'runs.jsonl', '{"a":2}\n')
+  assert.equal(fs.readFileSync(path.join(root, '.agentic-reviewer/runs.jsonl'), 'utf8'), '{"a":1}\n{"a":2}\n')
+})
+test('appendRecord refuses a record file that is a symlink, and the target is untouched', () => {
+  const root = mk({ 'README.md': 'x' }); const victim = path.join(mk({ 'v.txt': 'keep\n' }), 'v.txt')
+  fs.mkdirSync(path.join(root, '.agentic-reviewer')); fs.symlinkSync(victim, path.join(root, '.agentic-reviewer/history.jsonl'))
+  assert.throws(() => appendRecord(resolvePaths(root), 'history.jsonl', '{}\n'), /symlink|not a regular file/)
+  assert.equal(fs.readFileSync(victim, 'utf8'), 'keep\n')
+})
+test('appendRecord refuses a symlinked record file in a legacy folder too', () => {
+  const root = mk({ 'openspec/reviews/runs.jsonl': '' }); const victim = path.join(mk({ 'v.txt': 'keep\n' }), 'v.txt')
+  fs.symlinkSync(victim, path.join(root, 'openspec/reviews/history.jsonl'))
+  assert.throws(() => appendRecord(resolvePaths(root), 'history.jsonl', '{}\n'))
+  assert.equal(fs.readFileSync(victim, 'utf8'), 'keep\n')
+})
+test('appendRecord only writes names from RECORD_FILES', () => {
+  const root = mk({ 'README.md': 'x' })
+  assert.throws(() => appendRecord(resolvePaths(root), '../escape.jsonl', '{}\n'), /not a record file/)
 })

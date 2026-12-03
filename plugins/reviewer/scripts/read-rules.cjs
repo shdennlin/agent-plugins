@@ -178,7 +178,23 @@ function ensureRecordsDir(paths) {
   try { fs.writeFileSync(readme, MARKER_BODY, { flag: 'wx' }) } catch (e) { if (e.code !== 'EEXIST') throw e }
 }
 
-module.exports = { readRules, parseRulesYaml, resolvePaths, ensureRecordsDir, RECORD_FILES, MARKER_LINE, AREAS, ruleId }
+// Append text to one record file, the only way records are written. The file is opened with O_NOFOLLOW and must be
+// a regular file: a record file that is a symlink (say, committed into a repository) is never written through.
+function appendRecord(paths, name, text) {
+  if (!RECORD_FILES.includes(name)) throw new Error(`${name} is not a record file`)
+  ensureRecordsDir(paths)
+  const file = path.join(paths.records_dir, name)
+  const { O_WRONLY, O_APPEND, O_CREAT, O_NOFOLLOW } = fs.constants
+  let fd
+  try { fd = fs.openSync(file, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW, 0o644) }
+  catch (e) { if (e.code === 'ELOOP' || e.code === 'EMLINK') throw new Error(`${file} is a symlink; refusing to write records through it`); throw e }
+  try {
+    if (!fs.fstatSync(fd).isFile()) throw new Error(`${file} is not a regular file`)
+    fs.writeSync(fd, text)
+  } finally { fs.closeSync(fd) }
+}
+
+module.exports = { readRules, parseRulesYaml, resolvePaths, ensureRecordsDir, appendRecord, RECORD_FILES, MARKER_LINE, AREAS, ruleId }
 
 if (require.main === module) {
   const argv = process.argv.slice(2)

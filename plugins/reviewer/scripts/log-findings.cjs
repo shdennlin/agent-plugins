@@ -13,7 +13,7 @@
 'use strict'
 const fs = require('fs')
 const path = require('path')
-const { resolvePaths, ensureRecordsDir } = require('./read-rules.cjs')
+const { resolvePaths, ensureRecordsDir, appendRecord } = require('./read-rules.cjs')
 const { execSync } = require('child_process')
 const { validateHistoryRow, normalizeChange, ENGINES, OUTCOMES } = require('../mcp/schema.cjs')
 
@@ -199,7 +199,7 @@ function main(argv) {
   const paths = resolvePaths(root)
   const out = paths.history_path
   try { ensureRecordsDir(paths) } catch (e) { process.stderr.write(`log-findings: ${e.message}\n`); return 1 }
-  if (kept.length) fs.appendFileSync(out, kept.map((r) => JSON.stringify(r)).join('\n') + '\n')
+  try { if (kept.length) appendRecord(paths, 'history.jsonl', kept.map((r) => JSON.stringify(r)).join('\n') + '\n') } catch (e) { process.stderr.write(`log-findings: ${e.message}\n`); return 1 }
   process.stdout.write(`logged ${kept.length} finding(s) to ${path.relative(root, out)}${rejected ? ` (${rejected} rejected)` : ''}\n`)
   return 0
 }
