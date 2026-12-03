@@ -16,8 +16,8 @@ Prints {run_id, run_dir, diff_strategy, files, file_count, line_count, size_clas
 For <base>...HEAD the diff runs from merge-base(<base>, HEAD) to the working tree (staged and
 unstaged edits included); manifest.json adds diff_base, the merge-base sha.
 Writes <run_dir>/manifest.json and <run_dir>/diff.patch, where run_dir is
-<working-dir>/openspec/reviews/runs/<run_id> if openspec/ exists, otherwise
-<working-dir>/.claude/reviewer/runs/<run_id>. The runs root gets a .gitignore ("*").
+<records folder>/runs/<run_id>, the records folder being the one `read-rules.cjs --paths` names.
+The runs root gets a .gitignore ("*").
 EOF2
 }
 
@@ -193,7 +193,10 @@ LINE_COUNT=$((INS + DEL))
 SIZE="small"
 if (( FILE_COUNT >= 20 || LINE_COUNT >= 500 )); then SIZE="large"; fi
 
-if [[ -d "$TOP/openspec" ]]; then ROOT="$TOP/openspec/reviews/runs"; else ROOT="$TOP/.claude/reviewer/runs"; fi
+# The records folder (and so runs/) is decided by read-rules.cjs alone; --ensure creates it with its marker README.
+RECORDS="$(node "$(dirname "${BASH_SOURCE[0]}")/read-rules.cjs" --paths --ensure --root "$TOP" | jq -r .records_dir)" || die2 "cannot resolve the records folder"
+[[ -n "$RECORDS" && "$RECORDS" != null ]] || die2 "cannot resolve the records folder"
+ROOT="$RECORDS/runs"
 mkdir -p "$ROOT"
 # The runs root must be a real directory inside the repository: pruning deletes under it, so a
 # symlinked runs/ (or a symlinked parent) pointing elsewhere is refused outright.

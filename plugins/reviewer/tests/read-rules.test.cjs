@@ -182,6 +182,17 @@ test('ensureRecordsDir refuses a README.md that is a symlink', () => {
   assert.throws(() => ensureRecordsDir(resolvePaths(root)))
   assert.equal(fs.existsSync(target), false)
 })
+test('ensureRecordsDir: a folder holding only the runs/ scratch folder is ours', () => {
+  const root = mk({ '.agentic-reviewer/runs/.gitignore': '*' })
+  ensureRecordsDir(resolvePaths(root))
+  assert.equal(fs.readFileSync(path.join(root, '.agentic-reviewer/README.md'), 'utf8').split('\n')[0], MARKER_LINE)
+})
+test('CLI --paths --ensure creates the folder and prints the paths', () => {
+  const root = mk({ 'README.md': 'x' })
+  const r = spawnSync('node', [SCRIPT, '--paths', '--ensure', '--root', root], { encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr); assert.equal(JSON.parse(r.stdout).records_dir, path.join(root, '.agentic-reviewer'))
+  assert.ok(fs.existsSync(path.join(root, '.agentic-reviewer/README.md')))
+})
 test('ensureRecordsDir on a legacy folder only creates it, no marker', () => {
   const root = mk({ 'openspec/reviews/history.jsonl': '' })
   const p = resolvePaths(root); ensureRecordsDir(p)

@@ -24,7 +24,7 @@ files="$(jq -r '.files|join(",")' <<<"$out")"
 [[ "$(jq -r .mode <<<"$out")" == "spec" ]] || fail "mode spec"
 [[ "$(jq -r .file_count <<<"$out")" == "4" ]] || fail "file_count 4"
 run="$(jq -r .run_dir <<<"$out")"
-[[ "$run" == "$TMP/openspec/reviews/runs/"* ]] || fail "run dir under openspec/reviews/runs (got $run)"
+[[ "$run" == "$TMP/.agentic-reviewer/runs/"* ]] || fail "run dir under .agentic-reviewer/runs (got $run)"
 [[ -f "$run/manifest.json" ]] || fail "manifest written"
 [[ ! -e "$run/diff.patch" ]] || fail "no diff.patch in spec mode"
 [[ "$(jq -r .mode "$run/manifest.json")" == "spec" ]] || fail "manifest.mode"
@@ -33,7 +33,13 @@ run="$(jq -r .run_dir <<<"$out")"
 [[ "$(jq -r '.files|length' "$run/manifest.json")" == "4" ]] || fail "manifest.files"
 [[ -n "$(jq -r .created "$run/manifest.json")" ]] || fail "manifest.created"
 [[ "$(jq -r .run_id "$run/manifest.json")" == "$(basename "$run")" ]] || fail "run_id = basename"
-[[ -f "$TMP/openspec/reviews/runs/.gitignore" ]] || fail "runs .gitignore"
+[[ -f "$TMP/.agentic-reviewer/runs/.gitignore" ]] || fail "runs .gitignore"
+head -1 "$TMP/.agentic-reviewer/README.md" | grep -qx "<!-- agentic-reviewer records -->" || fail "records folder marker written"
+# 1b. a project that still has legacy records keeps its runs there
+L="$(mktemp -d)"; git -C "$L" init -q -b main; L="$(git -C "$L" rev-parse --show-toplevel)"; mkdir -p "$L/openspec/reviews"; : >"$L/openspec/reviews/history.jsonl"; printf '# s\n' >"$L/spec.md"
+outL="$("$SCRIPT" --working-dir "$L" spec.md)" || fail "legacy run failed"
+[[ "$(jq -r .run_dir <<<"$outL")" == "$L/openspec/reviews/runs/"* ]] || fail "legacy records keep openspec/reviews/runs"
+rm -rf "$L"
 
 # 2. a single file, absolute path → one relative entry
 out2="$("$SCRIPT" --working-dir "$TMP" "$TMP/openspec/changes/add-x/design.md")" || fail "file run failed"
@@ -48,12 +54,12 @@ set +e; err="$("$SCRIPT" --working-dir "$TMP" openspec/changes/nope 2>&1 >/dev/n
 [[ "$rc" == "2" ]] || fail "missing path exit 2 (got $rc)"
 [[ "$err" == *"openspec/changes/nope"* ]] || fail "missing path named (got: $err)"
 
-# 5. no path → usage error 1; portable repo → .claude/reviewer/runs
+# 5. no path → usage error 1; portable repo → .agentic-reviewer/runs
 set +e; "$SCRIPT" --working-dir "$TMP" >/dev/null 2>&1; rc=$?; set -e
 [[ "$rc" == "1" ]] || fail "no path exit 1 (got $rc)"
 P="$(mktemp -d)"; git -C "$P" init -q -b main; P="$(git -C "$P" rev-parse --show-toplevel)"; printf '# s\n' >"$P/spec.md"
 out5="$("$SCRIPT" --working-dir "$P" spec.md)" || fail "portable run failed"
-[[ "$(jq -r .run_dir <<<"$out5")" == "$P/.claude/reviewer/runs/"* ]] || fail "portable root"
+[[ "$(jq -r .run_dir <<<"$out5")" == "$P/.agentic-reviewer/runs/"* ]] || fail "portable root"
 rm -rf "$P"
 # 6. `..`, `.` and the repository root itself resolve to clean repo-relative paths
 out6="$("$SCRIPT" --working-dir "$TMP/openspec/changes/add-x/specs" ..)" || fail ".. run failed"

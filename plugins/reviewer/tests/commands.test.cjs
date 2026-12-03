@@ -682,7 +682,7 @@ test('the README names every file and script of the first-draft quality ruler', 
 })
 
 test('only read-rules.cjs names a records folder: every other script asks resolvePaths', () => {
-  const EXEMPT = new Set(['read-rules.cjs', 'setup-spec-review.sh', 'setup-result-review.sh'])   // the two setup scripts until their runs root moves
+  const EXEMPT = new Set(['read-rules.cjs'])
   const bad = fs.readdirSync(path.join(ROOT, 'scripts')).filter((f) => !EXEMPT.has(f))
     .filter((f) => /openspec\/reviews|'openspec', 'reviews'|\.claude\/reviewer\/(history|runs)|\.agentic-reviewer/.test(read(path.join('scripts', f)).replace(/^\s*\/\/.*$/gm, '')))
   assert.deepEqual(bad, [])

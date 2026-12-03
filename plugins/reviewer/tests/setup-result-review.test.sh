@@ -47,21 +47,21 @@ out="$("$SCRIPT" --working-dir "$TMP" --base main)"
 [[ "$(jq -r .line_count <<<"$out")" == "3" ]] || fail "line_count"
 [[ "$(jq -r .size_class <<<"$out")" == "small" ]] || fail "size_class"
 run="$(jq -r .run_dir <<<"$out")"
-[[ "$run" == "$TMP/.claude/reviewer/runs/"* ]] || fail "run_dir root"
+[[ "$run" == "$TMP/.agentic-reviewer/runs/"* ]] || fail "run_dir root"
 [[ -f "$run/manifest.json" && -s "$run/diff.patch" ]] || fail "manifest/diff missing"
 [[ "$(jq -r .run_id "$run/manifest.json")" =~ ^[0-9]{8}T[0-9]{6}Z-[A-Za-z0-9]{6}$ ]] || fail "run_id format"
 [[ "$(jq -r .working_directory "$run/manifest.json")" == "$TMP" ]] || fail "manifest working_directory"
 jq -e '.created|test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$")' "$run/manifest.json" >/dev/null || fail "created format"
 jq -e 'has("size_class")|not' "$run/manifest.json" >/dev/null || fail "manifest must not carry size_class"
 jq -e '.staged_only==[] and .unstaged_only==[]' "$run/manifest.json" >/dev/null || fail "base strategy staged/unstaged must be empty arrays"
-[[ "$(cat "$TMP/.claude/reviewer/runs/.gitignore")" == "*" ]] || fail "runs root must be gitignored (.claude)"
+[[ "$(cat "$TMP/.agentic-reviewer/runs/.gitignore")" == "*" ]] || fail "runs root must be gitignored"
 grep -q '^+++ b/a.py$' "$run/diff.patch" || fail "diff.patch must keep b/ prefixes under diff.noprefix: $(head -5 "$run/diff.patch")"
 grep -q '^+x = 2$' "$run/diff.patch" || fail "diff.patch must hold the hunk (no external diff, no color)"
 ! grep -q $'\x1b' "$run/diff.patch" || fail "diff.patch must carry no color escapes"
 [[ "$(jq -r .diff_base "$run/manifest.json")" == "$(git -C "$TMP" merge-base main HEAD)" ]] || fail "manifest diff_base must be the merge-base sha"
 
-# 2. openspec root rule.
-mkdir "$TMP/openspec"; run2="$("$SCRIPT" --working-dir "$TMP" --base main | jq -r .run_dir)"
+# 2. a project with legacy openspec records keeps its runs there.
+mkdir -p "$TMP/openspec/reviews"; : >"$TMP/openspec/reviews/history.jsonl"; rm -rf "$TMP/.agentic-reviewer"; run2="$("$SCRIPT" --working-dir "$TMP" --base main | jq -r .run_dir)"
 [[ "$run2" == "$TMP/openspec/reviews/runs/"* ]] || fail "openspec root"
 [[ "$(cat "$TMP/openspec/reviews/runs/.gitignore")" == "*" ]] || fail "runs root must be gitignored"
 
@@ -296,7 +296,7 @@ gc "$Q/super" switch -q -c feat; printf 'z2\n' >"$Q/libZ/z.txt"; gc "$Q/libZ" co
 gc "$Q/super/libZ" fetch -q origin && gc "$Q/super/libZ" checkout -q "$(git -C "$Q/libZ" rev-parse HEAD)"
 printf 'p2\n' >"$Q/super/plain.txt"; gc "$Q/super" add -A; gc "$Q/super" commit -q -m "bump libZ, edit plain"
 rm -rf "$Q/super/libZ"; mkdir "$Q/super/libZ"   # gitlink present, checkout gone
-RUNS="$Q/super/.claude/reviewer/runs"; mkdir -p "$RUNS"; printf '*\n' >"$RUNS/.gitignore"; printf 'x\n' >"$RUNS/stray.txt"
+RUNS="$Q/super/.agentic-reviewer/runs"; mkdir -p "$RUNS"; printf '*\n' >"$RUNS/.gitignore"; printf 'x\n' >"$RUNS/stray.txt"
 for i in 01 02 03 04 05 06 07 08 09 10 11 12; do mkdir "$RUNS/202601${i}T000000Z-aaaaaa"; done
 outq="$("$SCRIPT" --working-dir "$Q/super" --base develop 2>"$Q/err.txt")" || fail "section 10 setup failed: $(cat "$Q/err.txt")"
 [[ "$(find "$RUNS" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')" == "11" ]] || fail "retention keeps 10 old dirs + the new one (got $(find "$RUNS" -mindepth 1 -maxdepth 1 -type d | wc -l))"

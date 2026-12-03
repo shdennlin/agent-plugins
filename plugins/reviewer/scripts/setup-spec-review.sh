@@ -15,8 +15,8 @@ a directory contributes every .md file under it, recursively. The manifest lists
 relative to the repository root, sorted, without duplicates.
 
 Writes <run_dir>/manifest.json where run_dir is
-<working-dir>/openspec/reviews/runs/<run_id> if openspec/ exists, otherwise
-<working-dir>/.claude/reviewer/runs/<run_id>. The runs root gets a .gitignore ("*").
+<records folder>/runs/<run_id>, the records folder being the one `read-rules.cjs --paths` names.
+The runs root gets a .gitignore ("*").
 
 Output (stdout, one line): {"run_id","run_dir","mode":"spec","files":[...],"file_count"}
 USAGE
@@ -40,7 +40,14 @@ git -C "$WD" rev-parse --git-dir >/dev/null 2>&1 || die2 "not a git repository: 
 TOP="$(git -C "$WD" rev-parse --show-toplevel)"
 REAL_TOP="$(cd "$TOP" && pwd -P)"
 
-# Resolve every path to repo-relative spec files.
+# The records folder (and so runs/) is decided by read-rules.cjs alone; --ensure creates it with its marker README.
+# It is resolved before the scan so its README is never taken for a spec file.
+RECORDS="$(node "$(dirname "${BASH_SOURCE[0]}")/read-rules.cjs" --paths --ensure --root "$TOP" | jq -r .records_dir)" || die2 "cannot resolve the records folder"
+[[ -n "$RECORDS" && "$RECORDS" != null ]] || die2 "cannot resolve the records folder"
+REAL_RECORDS="$(cd "$RECORDS" && pwd -P)"
+ROOT="$RECORDS/runs"
+
+# Resolve every path to repo-relative spec files (the records folder excluded).
 FILES=""
 for p in "${PATHS[@]}"; do
   if [[ "$p" == /* ]]; then abs="$p"; else abs="$WD/$p"; fi
@@ -49,7 +56,7 @@ for p in "${PATHS[@]}"; do
   if [[ -d "$abs" ]]; then real="$(cd "$abs" && pwd -P)"; else real="$(cd "$(dirname "$abs")" && pwd -P)/$(basename "$abs")"; fi
   [[ "$real" == "$REAL_TOP" || "$real" == "$REAL_TOP/"* ]] || die2 "spec path is outside the repository: $p"
   if [[ -d "$real" ]]; then
-    found="$(find "$real" -type f -name '*.md' | sed "s|^$REAL_TOP/||")"
+    found="$(find "$real" -type f -name '*.md' -not -path "$REAL_RECORDS/*" | sed "s|^$REAL_TOP/||")"
     [[ -n "$found" ]] || die2 "no .md files under: $p"
     FILES+="$found"$'\n'
   else
@@ -59,7 +66,7 @@ done
 FILES="$(printf '%s' "$FILES" | LC_ALL=C sort -u)"
 FILE_COUNT="$(printf '%s\n' "$FILES" | grep -c . || true)"
 
-if [[ -d "$TOP/openspec" ]]; then ROOT="$TOP/openspec/reviews/runs"; else ROOT="$TOP/.claude/reviewer/runs"; fi
+
 mkdir -p "$ROOT"
 REAL_ROOT="$(cd "$ROOT" 2>/dev/null && pwd -P)" || die2 "cannot enter the runs directory $ROOT"
 [[ "$REAL_ROOT" == "$REAL_TOP/"* ]] || die2 "runs directory resolves outside the repository ($ROOT -> $REAL_ROOT)"

@@ -10,6 +10,7 @@
 //   node read-rules.cjs [--root <abs>]            rules
 //   node read-rules.cjs --paths [--root <abs>]    { git_root, rules_kind, rules_target, rules_exists, records_dir,
 //                                                   records_kind, legacy_dir, history_path }
+//   node read-rules.cjs --paths --ensure ...       the same, after creating the records folder (setup scripts)
 //
 // Missing files are not errors (exit 0, empty arrays, source null). Exit 2 only when a file
 // exists but cannot be read. Accepts only the YAML subset init writes: artifact keys holding
@@ -123,6 +124,8 @@ Records written by the reviewer plugin: what each review found, the questions it
 and each retro's suggestions. \`/reviewer:retro\` reads them. Commit this folder; \`runs/\` is scratch and ignores itself.
 `
 const holdsRecords = (dir) => RECORD_FILES.some((f) => fs.existsSync(path.join(dir, f)))
+// a folder whose entries are all ours (record files, the runs/ scratch folder, the README) is a records folder
+const onlyOurs = (dir) => fs.readdirSync(dir).every((e) => RECORD_FILES.includes(e) || e === 'runs' || e === 'README.md')
 
 function resolvePaths(root = gitRoot()) {
   const openspec = fs.existsSync(path.join(root, 'openspec'))
@@ -170,7 +173,7 @@ function ensureRecordsDir(paths) {
     if (fs.readFileSync(readme, 'utf8').split('\n')[0] === MARKER_LINE || holdsRecords(dir)) return
     throw new Error(`${dir} exists and is not an agentic-reviewer folder (no README marker); set AGENTIC_REVIEWER_DIR or empty it`)
   }
-  if (st && fs.readdirSync(dir).length > 0 && !holdsRecords(dir)) throw new Error(`${dir} exists and is not an agentic-reviewer folder (no README marker); set AGENTIC_REVIEWER_DIR or empty it`)
+  if (st && !onlyOurs(dir) && !holdsRecords(dir)) throw new Error(`${dir} exists and is not an agentic-reviewer folder (no README marker); set AGENTIC_REVIEWER_DIR or empty it`)
   fs.mkdirSync(dir, { recursive: true })
   try { fs.writeFileSync(readme, MARKER_BODY, { flag: 'wx' }) } catch (e) { if (e.code !== 'EEXIST') throw e }
 }
@@ -179,15 +182,19 @@ module.exports = { readRules, parseRulesYaml, resolvePaths, ensureRecordsDir, RE
 
 if (require.main === module) {
   const argv = process.argv.slice(2)
-  let root, paths = false
+  let root, paths = false, ensure = false
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--root') root = argv[++i]
     else if (argv[i] === '--paths') paths = true
+    else if (argv[i] === '--ensure') ensure = true
     else if (argv[i] === '--quiet') { /* reserved */ }
     else { process.stderr.write(`read-rules: unknown argument: ${argv[i]}\n`); process.exit(1) }
   }
   try {
-    process.stdout.write(JSON.stringify(paths ? resolvePaths(root || gitRoot()) : readRules(root || gitRoot())) + '\n')
+    let out
+    if (paths) { out = resolvePaths(root || gitRoot()); if (ensure) ensureRecordsDir(out) }
+    else out = readRules(root || gitRoot())
+    process.stdout.write(JSON.stringify(out) + '\n')
   } catch (e) {
     process.stderr.write(`${e.message}\n`)
     process.exit(e.exitCode || 2)

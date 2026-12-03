@@ -117,7 +117,9 @@ function checkShape(value, schema, path, out) {
   }
 }
 
-const RUNS_SEGMENT = /\/(reviews|reviewer)\/runs\//
+const RUNS_SEGMENT = /\/(reviews|reviewer|\.agentic-reviewer)\/runs\//
+// a run under an absolute AGENTIC_REVIEWER_DIR (the user moved the records folder) is accepted too
+const inRunsRoot = (dir) => RUNS_SEGMENT.test(dir + '/') || (/^\//.test(process.env.AGENTIC_REVIEWER_DIR || '') && (dir + '/').startsWith(process.env.AGENTIC_REVIEWER_DIR.replace(/\/+$/, '') + '/runs/'))
 
 // Canonical spelling of a diff path. The rule order is a contract (the Task 4 setup script's
 // sed must match it; pinned by tests/fixtures/normalize-cases.json):
@@ -160,8 +162,8 @@ function validateReport(report, manifestFiles, opts = {}) {
   if (mode === 'spec' && report.coverage !== undefined) out.push('coverage: not allowed in spec mode (spec files have no requirement coverage)')
   const shapeOk = out.length === 0 // manifest rules assume a well-formed shape
 
-  if (typeof report.run_dir === 'string' && !(report.run_dir.startsWith('/') && RUNS_SEGMENT.test(report.run_dir + '/'))) {
-    out.push('run_dir: must be an absolute path inside a /reviews/runs/ or /reviewer/runs/ directory')
+  if (typeof report.run_dir === 'string' && !(report.run_dir.startsWith('/') && inRunsRoot(report.run_dir))) {
+    out.push('run_dir: must be an absolute path inside a /.agentic-reviewer/runs/, /reviews/runs/ or /reviewer/runs/ directory (or $AGENTIC_REVIEWER_DIR/runs/)')
   }
   if (typeof report.run_dir === 'string' && /(^|\/)\.\.(\/|$)/.test(report.run_dir)) {
     out.push('run_dir: must not contain a .. segment')
@@ -339,8 +341,8 @@ function validateVerify(report, mergedIds) {
   const out = []
   if (!typeOk('object', report)) return [': report must be an object']
   checkShape(report, VERIFY_SCHEMA, '', out)
-  if (typeof report.run_dir === 'string' && !(report.run_dir.startsWith('/') && RUNS_SEGMENT.test(report.run_dir + '/'))) {
-    out.push('run_dir: must be an absolute path inside a /reviews/runs/ or /reviewer/runs/ directory')
+  if (typeof report.run_dir === 'string' && !(report.run_dir.startsWith('/') && inRunsRoot(report.run_dir))) {
+    out.push('run_dir: must be an absolute path inside a /.agentic-reviewer/runs/, /reviews/runs/ or /reviewer/runs/ directory (or $AGENTIC_REVIEWER_DIR/runs/)')
   }
   if (typeof report.batch === 'string' && !/^[a-z0-9_-]+$/.test(report.batch)) out.push('batch: must match [a-z0-9_-]+ (it becomes verify/<batch>.json)')
   if (out.length) return out

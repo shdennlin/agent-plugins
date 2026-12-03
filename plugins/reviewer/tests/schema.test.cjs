@@ -256,3 +256,18 @@ test('disposition is optional, one of the workflow\'s seven, allowed on any outc
   for (const d of DISPOSITIONS) for (const outcome of ['escalated', 'fixed', 'dismissed', 'accepted']) assert.deepEqual(validateHistoryRow(row({ disposition: d, outcome, ...(outcome === 'escalated' ? {} : {}) })), [], `${d}/${outcome}`)
   for (const bad of ['maybe', '', 7, null]) assert.match(validateHistoryRow(row({ disposition: bad })).join('\n'), /disposition/, JSON.stringify(bad))
 })
+
+test('run_dir inside .agentic-reviewer/runs is accepted; elsewhere still refused', () => {
+  const r = good(); r.run_dir = '/tmp/x/.agentic-reviewer/runs/r1'
+  assert.ok(!validateReport(r, FILES).some((e) => /run_dir/.test(e)))
+  r.run_dir = '/tmp/x/notes/r1'
+  assert.ok(validateReport(r, FILES).some((e) => /run_dir: must be an absolute path/.test(e)))
+})
+test('run_dir under an absolute AGENTIC_REVIEWER_DIR runs/ is accepted', () => {
+  const old = process.env.AGENTIC_REVIEWER_DIR
+  try {
+    process.env.AGENTIC_REVIEWER_DIR = '/tmp/custom-records'
+    const r = good(); r.run_dir = '/tmp/custom-records/runs/r1'
+    assert.ok(!validateReport(r, FILES).some((e) => /run_dir/.test(e)))
+  } finally { if (old === undefined) delete process.env.AGENTIC_REVIEWER_DIR; else process.env.AGENTIC_REVIEWER_DIR = old }
+})
