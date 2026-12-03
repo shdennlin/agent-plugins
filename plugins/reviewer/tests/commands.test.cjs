@@ -699,3 +699,9 @@ test('init offers --migrate-records: help names it, a step runs migrate-records.
   assert.match(t, /does not commit|never commits/i)
   assert.match(read('skills/init/init-reviewer.md'), /migrate-records\.cjs/)
 })
+
+test('docs name .agentic-reviewer and no command hard-codes a legacy history path', () => {
+  for (const f of CMDS) assert.doesNotMatch(body(f), /openspec\/reviews\/history|\.claude\/reviewer\/history/, f)
+  assert.match(read('README.md'), /\.agentic-reviewer\//)
+  assert.match(read('README.md'), /--migrate-records/)
+})

@@ -53,8 +53,8 @@ What it does:
   (proposal, specs, design, tasks) based on the reviewer's focus areas.
   Existing rules are preserved — only new rules are appended (dedup by exact match).
 
-  With --from-history, summarises the review findings history (openspec/reviews/history.jsonl
-  or .claude/reviewer/history.jsonl) with scripts/history-report.cjs, groups findings that recur across 2+ changes into
+  With --from-history, summarises the review findings history (history.jsonl in the records
+  folder, .agentic-reviewer/ or a legacy folder) with scripts/history-report.cjs, groups findings that recur across 2+ changes into
   candidate rules, asks you to confirm each, and injects only the confirmed ones.
   Rows whose outcome is dismissed or accepted were already decided by you (refuted by
   verification or by you, or a real issue you chose to live with) and never become rules;
