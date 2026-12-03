@@ -165,6 +165,23 @@ test('ensureRecordsDir: a folder holding a record file but no README is ours; th
   const p = resolvePaths(root); ensureRecordsDir(p)
   assert.equal(fs.readFileSync(path.join(p.records_dir, 'README.md'), 'utf8').split('\n')[0], MARKER_LINE)
 })
+test('ensureRecordsDir never overwrites an existing README, even in a folder holding records', () => {
+  const root = mk({ '.agentic-reviewer/runs.jsonl': '', '.agentic-reviewer/README.md': 'their own notes\n' })
+  ensureRecordsDir(resolvePaths(root))
+  assert.equal(fs.readFileSync(path.join(root, '.agentic-reviewer/README.md'), 'utf8'), 'their own notes\n')
+})
+test('ensureRecordsDir refuses a records folder that is a symlink or resolves outside the git root', () => {
+  const root = mk({ 'README.md': 'x' }); const outside = mk({ 'runs.jsonl': '' })
+  fs.symlinkSync(outside, path.join(root, '.agentic-reviewer'))
+  assert.throws(() => ensureRecordsDir(resolvePaths(root)), /symlink|outside the repository/)
+  assert.equal(fs.existsSync(path.join(outside, 'README.md')), false)
+})
+test('ensureRecordsDir refuses a README.md that is a symlink', () => {
+  const root = mk({ 'README.md': 'x' }); const target = path.join(mk({}), 'victim.txt')
+  fs.mkdirSync(path.join(root, '.agentic-reviewer')); fs.symlinkSync(target, path.join(root, '.agentic-reviewer/README.md'))
+  assert.throws(() => ensureRecordsDir(resolvePaths(root)))
+  assert.equal(fs.existsSync(target), false)
+})
 test('ensureRecordsDir on a legacy folder only creates it, no marker', () => {
   const root = mk({ 'openspec/reviews/history.jsonl': '' })
   const p = resolvePaths(root); ensureRecordsDir(p)

@@ -147,20 +147,32 @@ function resolvePaths(root = gitRoot()) {
   }
 }
 
-// Create the records folder before a write. A legacy folder is only created. A new folder gets the marker README;
-// an existing folder that holds a record file is ours (the marker is added back); any other non-empty folder without
-// the marker belongs to something else, so nothing is written into it.
+// Create the records folder before a write. A legacy folder is only created. A new folder gets the marker README.
+// An existing folder that holds a record file is ours: a missing marker is added back, but a README that is there is
+// never overwritten. Any other non-empty folder without the marker belongs to something else: nothing is written.
+// Unless AGENTIC_REVIEWER_DIR names the folder, it must be a real directory inside the git root (no symlink), and
+// README.md is never followed through a symlink.
+const lstat = (p) => { try { return fs.lstatSync(p) } catch { return null } }
 function ensureRecordsDir(paths) {
   const dir = paths.records_dir
   if (paths.records_kind === 'legacy') { fs.mkdirSync(dir, { recursive: true }); return }
-  const readme = path.join(dir, 'README.md')
-  if (fs.existsSync(dir)) {
-    const marked = fs.existsSync(readme) && fs.readFileSync(readme, 'utf8').split('\n')[0] === MARKER_LINE
-    if (marked) return
-    if (fs.readdirSync(dir).length > 0 && !holdsRecords(dir)) throw new Error(`${dir} exists and is not an agentic-reviewer folder (no README marker); set AGENTIC_REVIEWER_DIR or empty it`)
+  const st = lstat(dir)
+  if (st && paths.records_kind !== 'custom') {
+    if (st.isSymbolicLink()) throw new Error(`${dir} is a symlink; refusing to write records through it`)
+    const real = fs.realpathSync(dir), top = fs.realpathSync(paths.git_root)
+    if (!real.startsWith(top + path.sep)) throw new Error(`${dir} resolves outside the repository (${real})`)
   }
+  if (st && !st.isDirectory() && !st.isSymbolicLink()) throw new Error(`${dir} exists and is not a directory`)
+  const readme = path.join(dir, 'README.md')
+  const rst = st ? lstat(readme) : null
+  if (rst) {
+    if (rst.isSymbolicLink()) throw new Error(`${readme} is a symlink; refusing to follow it`)
+    if (fs.readFileSync(readme, 'utf8').split('\n')[0] === MARKER_LINE || holdsRecords(dir)) return
+    throw new Error(`${dir} exists and is not an agentic-reviewer folder (no README marker); set AGENTIC_REVIEWER_DIR or empty it`)
+  }
+  if (st && fs.readdirSync(dir).length > 0 && !holdsRecords(dir)) throw new Error(`${dir} exists and is not an agentic-reviewer folder (no README marker); set AGENTIC_REVIEWER_DIR or empty it`)
   fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(readme, MARKER_BODY)
+  try { fs.writeFileSync(readme, MARKER_BODY, { flag: 'wx' }) } catch (e) { if (e.code !== 'EEXIST') throw e }
 }
 
 module.exports = { readRules, parseRulesYaml, resolvePaths, ensureRecordsDir, RECORD_FILES, MARKER_LINE, AREAS, ruleId }
