@@ -5,7 +5,7 @@
 //   node retro-extract.cjs --facet <instructions|reviewer|friction|entry-points|last-retro> --from <iso> --to <iso>
 //                          [--root <abs>] [--home <dir>]
 //
-// Writes <tmpdir>/reviewer-retro-<facet>-<pid>.json and prints { facet, path, items }. Only the fields an analyst needs
+// Writes <fresh private tmp folder>/<facet>.json and prints { facet, path, items }. Only the fields an analyst needs
 // are copied: no evidence text, no session transcript text (the /insights summaries are already short).
 const fs = require('fs')
 const os = require('os')
@@ -66,8 +66,8 @@ async function extract({ facet, from, to, root, home = os.homedir() }) {
     items = last ? (last.suggestions || []).length : 0
   }
 
-  const file = path.join(os.tmpdir(), `reviewer-retro-${facet}-${process.pid}.json`)
-  fs.writeFileSync(file, JSON.stringify(data), { mode: 0o600 })
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'reviewer-retro-')), `${facet}.json`)   // a fresh 0700 folder
+  fs.writeFileSync(file, JSON.stringify(data), { mode: 0o600, flag: 'wx' })
   return { facet, path: file, items }
 }
 

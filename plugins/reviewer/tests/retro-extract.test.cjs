@@ -39,7 +39,7 @@ function extract(facet) {
   const { root, home } = fixture()
   const r = spawnSync('node', [CJS, '--facet', facet, '--from', FROM, '--to', TO, '--root', root, '--home', home], { encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
-  const out = JSON.parse(r.stdout); dirs.push(out.path)
+  const out = JSON.parse(r.stdout); dirs.push(path.dirname(out.path))
   return { out, data: JSON.parse(fs.readFileSync(out.path, 'utf8')) }
 }
 
@@ -79,4 +79,11 @@ test('an unknown facet is refused', () => {
   const { root } = fixture()
   const r = spawnSync('node', [CJS, '--facet', 'nope', '--from', FROM, '--to', TO, '--root', root], { encoding: 'utf8' })
   assert.equal(r.status, 1); assert.match(r.stderr, /unknown facet/)
+})
+
+test('the extract is written into a fresh private folder (0700), never a predictable shared path', () => {
+  const a = extract('instructions').out.path, b = extract('instructions').out.path
+  assert.notEqual(path.dirname(a), path.dirname(b))
+  assert.equal(fs.statSync(path.dirname(a)).mode & 0o777, 0o700)
+  assert.equal(fs.statSync(a).mode & 0o777, 0o600)
 })
