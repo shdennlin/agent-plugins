@@ -14,6 +14,7 @@ const { execFileSync } = require('child_process')
 const { resolvePaths } = require('./read-rules.cjs')
 const { inventory, FACETS, readJsonl } = require('./retro-inventory.cjs')
 const { sessionDir, readSessions, readInsights } = require('./retro-sources.cjs')
+const { summarizeSignals } = require('./record-retro.cjs')
 
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]))
 
@@ -62,7 +63,7 @@ async function extract({ facet, from, to, root, home = os.homedir() }) {
     const retros = read('retros.jsonl').filter((r) => typeof r.ts === 'string').sort((a, b) => (a.ts < b.ts ? -1 : 1))
     const last = retros.length ? retros[retros.length - 1] : null
     const inv = await inventory({ root, from: last ? last.ts : from, now: to, home })
-    data = { last: last ? pick(last, ['ts', 'window', 'suggestions']) : null, instruction_commits: inv.instruction_commits, signals_then: last ? last.signals ?? null : null, signals_now: inv.signals }
+    data = { last: last ? pick(last, ['ts', 'window', 'suggestions']) : null, instruction_commits: inv.instruction_commits, signals_then: last ? last.signals ?? null : null, signals_now: summarizeSignals(inv.signals) }
     items = last ? (last.suggestions || []).length : 0
   }
 

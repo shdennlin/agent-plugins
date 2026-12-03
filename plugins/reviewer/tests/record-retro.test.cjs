@@ -22,7 +22,7 @@ test('writes one row with ids s1..sn', () => {
   assert.equal(r.status, 0, r.stderr); assert.deepEqual(r.out, { written: true, suggestions: 2, rejected: [] })
   const [row] = rows(dir)
   assert.equal(row.v, 1); assert.ok(row.ts); assert.match(row.plugin_version, /^\d+\.\d+\.\d+/)
-  assert.deepEqual(row.facets, ['instructions']); assert.deepEqual(row.signals, { dismissed: 1 }); assert.equal(row.window.source, 'default-30')
+  assert.deepEqual(row.facets, ['instructions']); assert.deepEqual(row.signals, { dismissed: 1, accepted: 0, labels: {}, rules_violated: {}, settled_before: 0 }); assert.equal(row.window.source, 'default-30')
   assert.deepEqual(row.suggestions.map((s) => s.id), ['s1', 's2'])
   assert.deepEqual(row.suggestions[0], { id: 's1', facet: 'instructions', target: 'project-instructions', target_path: 'CLAUDE.md', summary: 'Ask the owner for premises before writing the spec.', evidence: ['q3', 'q7'] })
 })
@@ -58,4 +58,16 @@ test('unreadable input is an error and writes nothing', () => {
   const dir = repo()
   const r = spawnSync('node', [CJS], { cwd: dir, input: 'not json', encoding: 'utf8' })
   assert.equal(r.status, 1); assert.ok(!fs.existsSync(path.join(dir, '.agentic-reviewer')))
+})
+
+test('top-level fields are reduced to known shapes: window keys, known facets, numeric signals only', () => {
+  const dir = repo()
+  run(dir, { window: { from: '2026-11-03T00:00:00Z', to: '2026-12-03T00:00:00Z', source: 'days', note: 'x' }, facets: ['instructions', 'made-up'],
+    signals: { dismissed: 2, accepted: 1, labels: { real: 1 }, rules_violated: [{ rule_id: 'tasks-aaaaaa', count: 3 }], settled_before: [{ title: 'TITLE TEXT', pattern: 'p' }], extra: 'TEXT' },
+    replies: [{ facet: 'instructions', findings: [F()] }] })
+  const [row] = rows(dir)
+  assert.deepEqual(row.window, { from: '2026-11-03T00:00:00Z', to: '2026-12-03T00:00:00Z', source: 'days' })
+  assert.deepEqual(row.facets, ['instructions'])
+  assert.deepEqual(row.signals, { dismissed: 2, accepted: 1, labels: { real: 1 }, rules_violated: { 'tasks-aaaaaa': 3 }, settled_before: 1 })
+  assert.doesNotMatch(JSON.stringify(row), /TITLE TEXT|"extra"/)
 })
