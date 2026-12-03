@@ -63,13 +63,14 @@ function plan(counts, sessions, insights, lastRetro) {
   ]
 }
 
-async function inventory({ root, days = null, now = new Date().toISOString(), home = os.homedir() }) {
+async function inventory({ root, days = null, from: givenFrom = null, now = new Date().toISOString(), home = os.homedir() }) {
   const paths = resolvePaths(root)
   const read = (n) => readJsonl(path.join(paths.records_dir, n))
   const retros = read('retros.jsonl').filter((r) => typeof r.ts === 'string').sort((a, b) => (a.ts < b.ts ? -1 : 1))
   const lastRetro = retros.length ? retros[retros.length - 1] : null
   let from, source
-  if (days !== null) { from = new Date(Date.parse(now) - days * DAY).toISOString(); source = 'days' }
+  if (givenFrom) { from = givenFrom; source = 'given' }
+  else if (days !== null) { from = new Date(Date.parse(now) - days * DAY).toISOString(); source = 'days' }
   else if (lastRetro) { from = lastRetro.ts; source = 'last-retro' }
   else { from = new Date(Date.parse(now) - 30 * DAY).toISOString(); source = 'default-30' }
   const win = (rows) => rows.filter((r) => typeof r.ts === 'string' && r.ts >= from && r.ts <= now)
@@ -127,4 +128,4 @@ if (require.main === module) {
   inventory(o).then((r) => process.stdout.write(JSON.stringify(r) + '\n'), (e) => { process.stderr.write(`retro-inventory: ${e.message}\n`); process.exit(2) })
 }
 
-module.exports = { inventory, FACETS, readJsonl }
+module.exports = { inventory, FACETS, readJsonl, instructionCommits }
