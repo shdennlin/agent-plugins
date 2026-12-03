@@ -88,3 +88,12 @@ test('nested repository: tracked and repo name the nested repository, to_repo na
   assert.equal(r.status, 0, r.stderr)
   assert.deepEqual(r.out.tracked, ['history.jsonl']); assert.equal(r.out.repo, inner); assert.equal(r.out.to_repo, dir)
 })
+
+test('a legacy folder that is a symlink, or resolves outside the repository, is refused: exit 2, nothing moved', () => {
+  const outside = repo({ 'history.jsonl': 'h\n' })
+  const dir = repo({ 'README.md': 'x' })
+  fs.mkdirSync(path.join(dir, 'openspec')); fs.symlinkSync(outside, path.join(dir, 'openspec/reviews'))
+  const r = spawnSync('node', [CJS, '--root', dir], { encoding: 'utf8' })
+  assert.equal(r.status, 2); assert.match(r.stderr, /symlink|outside the repository/)
+  assert.ok(fs.existsSync(path.join(outside, 'history.jsonl')))
+})

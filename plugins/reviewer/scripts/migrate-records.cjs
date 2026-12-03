@@ -18,11 +18,13 @@ const { execFileSync } = require('child_process')
 const { resolvePaths, recordsTarget, ensureRecordsDir, RECORD_FILES } = require('./read-rules.cjs')
 
 const lstat = (p) => { try { return fs.lstatSync(p) } catch { return null } }
-const top = (dir) => { try { return execFileSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch { return null } }
+// git runs with fsmonitor and hooks off: the legacy folder may sit in a nested repository whose config we did not write
+const GIT = (dir, ...args) => ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-C', dir, ...args]
+const top = (dir) => { try { return execFileSync('git', GIT(dir, 'rev-parse', '--show-toplevel'), { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch { return null } }
 const trackedIn = (dir, names) => {
   if (!names.length) return []
   try {
-    const out = execFileSync('git', ['-C', dir, 'ls-files', '--', ...names], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    const out = execFileSync('git', GIT(dir, 'ls-files', '--', ...names), { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
     const listed = new Set(out.split('\n').filter(Boolean).map((p) => p.split('/')[0]))
     return names.filter((n) => listed.has(n))
   } catch { return [] }
@@ -33,7 +35,14 @@ function migrate(root, dryRun) {
   const from = paths.legacy_dir
   const to = recordsTarget(root)
   const out = { from, to, dry_run: dryRun, moved: [], skipped: [], conflicts: [], tracked: [], repo: null, to_repo: top(root) }
-  if (!lstat(from) || !lstat(from).isDirectory()) return { out, code: 0 }
+  const fst = lstat(from)
+  if (!fst) return { out, code: 0 }
+  // the legacy folder must be a real directory inside the repository: never move files in from, or remove, a folder elsewhere
+  let p = from
+  while (p !== root && p.startsWith(root + path.sep)) { if (lstat(p) && lstat(p).isSymbolicLink()) throw new Error(`${p} is a symlink; refusing to migrate through it`); p = path.dirname(p) }
+  if (!fst.isDirectory()) return { out, code: 0 }
+  const realRoot = fs.realpathSync(root)
+  if (!fs.realpathSync(from).startsWith(realRoot + path.sep)) throw new Error(`${from} resolves outside the repository`)
   out.repo = top(from)
   const names = [...RECORD_FILES, 'runs'].sort()
   const movable = []
