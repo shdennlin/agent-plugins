@@ -705,3 +705,21 @@ test('docs name .agentic-reviewer and no command hard-codes a legacy history pat
   assert.match(read('README.md'), /\.agentic-reviewer\//)
   assert.match(read('README.md'), /--migrate-records/)
 })
+
+const RETRO_FILES = ['commands/retro.md', 'agents/retro-analyst.md', 'templates/retro-criteria.md']
+test('retro files carry no tool-specific words', () => {
+  for (const f of RETRO_FILES.filter((f) => fs.existsSync(path.join(ROOT, f)))) assert.doesNotMatch(read(f), /openspec|spectra/i, f)
+  for (const f of RETRO_FILES.slice(1)) assert.ok(fs.existsSync(path.join(ROOT, f)), `${f} exists`)
+})
+test('criteria defines classes A, B, C and the premise subset, and the attribution table', () => {
+  const t = read('templates/retro-criteria.md')
+  for (const s of ['A — scope or design decision', 'B — defect a careful author could find alone', 'C — process question or reviewer error', 'Premise']) assert.ok(t.includes(s), s)
+  for (const target of ['reviewer', 'project-instructions', 'entry-point', 'none']) assert.match(t, new RegExp('`' + target + '`'))
+})
+test('analyst output schema names every attribution target and keeps counted and judged apart', () => {
+  const t = read('agents/retro-analyst.md')
+  for (const k of ['observation', 'evidence', 'counted', 'judged', 'target', 'target_path', 'suggestion']) assert.match(t, new RegExp('`' + k + '`'), k)
+  for (const target of ['reviewer', 'project-instructions', 'entry-point', 'none']) assert.match(t, new RegExp(target))
+  assert.match(t, /never quote|more than one sentence/i)
+  assert.match(t, /^model: sonnet$/m)
+})
