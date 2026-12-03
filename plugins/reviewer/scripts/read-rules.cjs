@@ -127,6 +127,9 @@ const holdsRecords = (dir) => RECORD_FILES.some((f) => fs.existsSync(path.join(d
 // a folder whose entries are all ours (record files, the runs/ scratch folder, the README) is a records folder
 const onlyOurs = (dir) => fs.readdirSync(dir).every((e) => RECORD_FILES.includes(e) || e === 'runs' || e === 'README.md')
 
+// Where records go once migrated: $AGENTIC_REVIEWER_DIR, else <git-root>/.agentic-reviewer.
+const recordsTarget = (root) => (process.env.AGENTIC_REVIEWER_DIR ? path.resolve(root, process.env.AGENTIC_REVIEWER_DIR) : path.join(root, RECORDS_DIR))
+
 function resolvePaths(root = gitRoot()) {
   const openspec = fs.existsSync(path.join(root, 'openspec'))
   const target = path.join(root, openspec ? CONFIG : FALLBACK)
@@ -134,7 +137,7 @@ function resolvePaths(root = gitRoot()) {
   const legacy = path.join(root, openspec ? LEGACY_OPENSPEC : LEGACY_PORTABLE)
   const env = process.env.AGENTIC_REVIEWER_DIR
   let kind, dir
-  if (env) { kind = 'custom'; dir = path.resolve(root, env) }
+  if (env) { kind = 'custom'; dir = recordsTarget(root) }
   else if (holdsRecords(agentic)) { kind = 'agentic'; dir = agentic }
   else if (holdsRecords(legacy)) { kind = 'legacy'; dir = legacy }
   else { kind = 'agentic'; dir = agentic }
@@ -194,7 +197,7 @@ function appendRecord(paths, name, text) {
   } finally { fs.closeSync(fd) }
 }
 
-module.exports = { readRules, parseRulesYaml, resolvePaths, ensureRecordsDir, appendRecord, RECORD_FILES, MARKER_LINE, AREAS, ruleId }
+module.exports = { readRules, parseRulesYaml, resolvePaths, recordsTarget, ensureRecordsDir, appendRecord, RECORD_FILES, MARKER_LINE, AREAS, ruleId }
 
 if (require.main === module) {
   const argv = process.argv.slice(2)

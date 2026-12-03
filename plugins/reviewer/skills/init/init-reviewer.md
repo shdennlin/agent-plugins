@@ -4,6 +4,11 @@ You inject reviewer-aligned rules into a project's rules target — `openspec/co
 
 ## Instructions
 
+### Migrating records (`--migrate-records`)
+
+When asked to migrate records, run `node {plugin_root}/scripts/migrate-records.cjs` (add `--dry-run` for a preview), report
+its JSON as `commands/init.md` Step 1b describes, and stop. It does not commit and never runs during a review.
+
 ### Step 0: Set Working Directory
 
 If not already at the git repository root, change to it:

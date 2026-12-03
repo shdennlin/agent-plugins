@@ -6,7 +6,7 @@ allowed-tools:
   - Bash
   - Edit
 description: Inject reviewer-aligned rules into openspec/config.yaml to reduce review round-trips
-argument-hint: "[--dry-run/-n] [--from-history] [--help/-h]"
+argument-hint: "[--dry-run/-n] [--from-history] [--migrate-records] [--help/-h]"
 ---
 
 # Init Command
@@ -20,6 +20,7 @@ Parse the following from `$ARGUMENTS`:
 
 - `--dry-run` or `-n` — Preview rules that would be added without writing
 - `--from-history` — Harvest recurring review findings into candidate rules
+- `--migrate-records` — Move this project's review records from the legacy folder into `.agentic-reviewer/` (with `--dry-run`: list only)
 - `--help` or `-h` — Show usage information and exit
 
 ## Instructions
@@ -30,6 +31,7 @@ From `$ARGUMENTS`, extract:
 1. **help**: if `--help` or `-h` is present, show the usage information below and stop. Do NOT delegate to the agent.
 2. **dry_run**: if `--dry-run` or `-n` is present, set dry_run = true
 3. **from_history**: if `--from-history` is present, set from_history = true
+4. **migrate_records**: if `--migrate-records` is present, go to Step 1b and stop there
 
 ### Help Output
 
@@ -43,6 +45,7 @@ Inject reviewer rules into openspec/config.yaml so specs pass review on first at
 Options:
   -n, --dry-run         Preview what would be added without writing
   --from-history        Harvest recurring review findings into candidate rules
+  --migrate-records     Move review records into .agentic-reviewer/ (add -n to only list)
   -h, --help            Show this help message
 
 What it does:
@@ -64,7 +67,21 @@ Examples:
   /reviewer:init --dry-run           # preview without writing
   /reviewer:init -n                  # same as --dry-run
   /reviewer:init --from-history      # cluster review history into new rules
+  /reviewer:init --migrate-records -n  # list the records that would move
 ```
+
+### Step 1b: Migrate Records (only when --migrate-records)
+
+Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/migrate-records.cjs"` (Bash), adding `--dry-run` when dry_run is true. It prints one
+JSON line `{ from, to, dry_run, moved, skipped, conflicts, tracked, repo, to_repo }`.
+
+- Exit 0: say what moved (or would move) from `from` to `to`. Name any `skipped` entry: a symlink or a file of the wrong
+  kind, left where it is. When `tracked` is not empty, say that `repo` now shows those files as deleted and
+  `to_repo` has the new folder to add; when the two differ, both repositories have changes to commit.
+- Exit 3: name the `conflicts` (present in both folders) and that nothing moved; the user resolves them by hand.
+- Any other exit: show stderr.
+
+This step does not commit, and it never runs during a review. Stop after reporting; do not dispatch the agent.
 
 ### Step 2: Read the Rules Template
 

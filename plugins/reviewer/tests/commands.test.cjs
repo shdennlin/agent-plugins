@@ -692,3 +692,10 @@ test('record files are written only through appendRecord (no direct appendFileSy
   const bad = fs.readdirSync(path.join(ROOT, 'scripts')).filter((f) => f.endsWith('.cjs') && /appendFileSync\(/.test(read(path.join('scripts', f))))
   assert.deepEqual(bad, [])
 })
+
+test('init offers --migrate-records: help names it, a step runs migrate-records.cjs and stops, Codex prompt has it too', () => {
+  const t = body('init.md')
+  assert.match(t, /--migrate-records/); assert.match(t, /node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/migrate-records\.cjs"/)
+  assert.match(t, /does not commit|never commits/i)
+  assert.match(read('skills/init/init-reviewer.md'), /migrate-records\.cjs/)
+})
