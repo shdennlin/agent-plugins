@@ -4,7 +4,7 @@
 
 const fs = require('node:fs')
 const path = require('node:path')
-const { validateVerify } = require('./schema.cjs')
+const { validateVerify, inRunsRoot } = require('./schema.cjs')
 
 const fail = (text) => ({ content: [{ type: 'text', text }], isError: true })
 const ok = (text) => ({ content: [{ type: 'text', text }] })
@@ -21,7 +21,7 @@ function handle(args) {
   const violations = validateVerify(args, ids)
   if (violations.length) return fail(`verify_review rejected (${violations.length} violation(s)), fix and call again:\n${violations.join('\n')}`)
   const realDir = fs.realpathSync(runDir)
-  if (!/\/(reviews|reviewer)\/runs\//.test(realDir + '/')) return fail('verify_review rejected: run_dir resolves outside a /reviews/runs/ or /reviewer/runs/ directory')
+  if (!inRunsRoot(realDir)) return fail('verify_review rejected: run_dir resolves outside a runs directory (/.agentic-reviewer/runs/, /reviews/runs/, /reviewer/runs/ or $AGENTIC_REVIEWER_DIR/runs/)')
   const dir = path.join(realDir, 'verify')
   // verify/ must be a real directory inside the run dir: a symlinked verify/ would make this a write
   // anywhere the link points

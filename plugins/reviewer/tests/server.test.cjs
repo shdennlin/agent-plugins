@@ -178,3 +178,16 @@ test('verify_review refuses a verify/ directory that is a symlink out of the run
   assert.equal(res.isError, true); assert.match(res.content[0].text, /symlink/)
   assert.ok(!fs.existsSync(path.join(outside, 'b1.json')), 'nothing written through the symlink')
 })
+
+test('report_review and verify_review accept a run folder under .agentic-reviewer/runs/ (the handlers, not only the schema)', () => {
+  const { handleVerifyReview } = require('../mcp/verify-review.cjs')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'reviewer-srv-'))
+  const run = path.join(root, '.agentic-reviewer', 'runs', 'r1')
+  fs.mkdirSync(run, { recursive: true })
+  fs.writeFileSync(path.join(run, 'manifest.json'), JSON.stringify({ files: ['src/a.py', 'src/b.py'] }))
+  const res = handleReportReview(validReport(run))
+  assert.notEqual(res.isError, true, JSON.stringify(res))
+  fs.writeFileSync(path.join(run, 'merged.json'), JSON.stringify({ issues: [{ id: 'F1' }] }))
+  const v = handleVerifyReview({ run_dir: run, batch: 'b1', verdicts: [{ id: 'F1', status: 'confirmed', evidence: 'line 3 does it' }] })
+  assert.doesNotMatch(JSON.stringify(v), /resolves outside/)
+})

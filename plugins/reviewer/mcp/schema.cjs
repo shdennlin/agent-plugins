@@ -351,4 +351,4 @@ function validateVerify(report, mergedIds) {
   return out
 }
 
-module.exports = { REPORT_SCHEMA, SEVERITIES, validateReport, normalizePath, HISTORY_ROW, HISTORY_LOCATION, OUTCOMES, DECIDERS, STANCES, DISPOSITIONS, decisionProblems, ENGINES, validateHistoryRow, normalizeChange, changeId, VERIFY_SCHEMA, VERIFY_STATUSES, validateVerify }
+module.exports = { inRunsRoot, REPORT_SCHEMA, SEVERITIES, validateReport, normalizePath, HISTORY_ROW, HISTORY_LOCATION, OUTCOMES, DECIDERS, STANCES, DISPOSITIONS, decisionProblems, ENGINES, validateHistoryRow, normalizeChange, changeId, VERIFY_SCHEMA, VERIFY_STATUSES, validateVerify }

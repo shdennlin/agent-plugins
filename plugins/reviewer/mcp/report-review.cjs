@@ -4,7 +4,7 @@
 
 const fs = require('node:fs')
 const path = require('node:path')
-const { validateReport } = require('./schema.cjs')
+const { validateReport, inRunsRoot } = require('./schema.cjs')
 
 const fail = (text) => ({ content: [{ type: 'text', text }], isError: true })
 const ok = (text) => ({ content: [{ type: 'text', text }] })
@@ -38,8 +38,8 @@ function handle(args) {
   }
   // Resolve symlinks in run_dir and keep the write inside a runs directory.
   const realDir = fs.realpathSync(runDir)
-  if (!/\/(reviews|reviewer)\/runs\//.test(realDir + '/')) {
-    return fail('report_review rejected: run_dir resolves outside a /reviews/runs/ or /reviewer/runs/ directory')
+  if (!inRunsRoot(realDir)) {
+    return fail('report_review rejected: run_dir resolves outside a runs directory (/.agentic-reviewer/runs/, /reviews/runs/, /reviewer/runs/ or $AGENTIC_REVIEWER_DIR/runs/)')
   }
   const target = path.join(realDir, `${args.angle}.json`)
   try {
