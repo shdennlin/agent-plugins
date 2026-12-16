@@ -117,7 +117,7 @@ run ''
 
 # 9. gh_ok: missing gh, logged-out gh, logged-in gh.
 BIN="$TMP/bin"; mkdir -p "$BIN"
-for t in git jq tr sed basename cat mkdir; do ln -s "$(command -v "$t")" "$BIN/$t"; done
+for t in git jq tr sed basename cat mkdir find head; do ln -s "$(command -v "$t")" "$BIN/$t"; done
 OUT="$(printf '%s' '#42' | env PATH="$BIN" "$SCRIPT" 2>"$TMP/err")" || fail "no-gh run failed: $(cat "$TMP/err")"
 [[ "$(field .gh_ok)" == "false" ]] || fail "gh missing should give gh_ok=false: $OUT"
 printf '#!/bin/sh\n[ "$1 $2" = "auth token" ] && exit "${FAKE_GH_AUTH:-0}"\nexit 0\n' >"$BIN/gh"
@@ -307,6 +307,10 @@ for link in .digest .digest/.gitignore .digest/explain; do
   [[ "$RC" == "2" && -z "$OUT" ]] || fail "symlinked $link must be refused, got $RC: $OUT"
   [[ ! -e "$TMP/outside/target" ]] || fail "symlinked $link was written through"
 done
+rm -rf "$ROOT/.digest"; mkdir -p "$ROOT/.digest/explain"
+ln -s "$TMP/outside/target" "$ROOT/.digest/explain/explain-pr-42-2026-12-16.html"
+run '#42'
+[[ "$RC" == "2" && -z "$OUT" ]] || fail "a symlinked explainer file under .digest must be refused, got $RC: $OUT"
 run '-o docs/kept feat/auth'
 [[ "$RC" == "0" ]] || fail "an explicit --out must still work beside a symlinked .digest: $(cat "$TMP/err")"
 rm -rf "$ROOT/.digest"; mv "$TMP/digest-saved" "$ROOT/.digest"
