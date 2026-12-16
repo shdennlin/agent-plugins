@@ -301,10 +301,19 @@ if [ "$print" = false ] && [ "$teach" = false ]; then
   else
     output_dir="$root/.digest/explain"
   fi
+  # A cloned repo could commit .digest, .digest/explain or .digest/.gitignore as a symlink (even
+  # a dangling one) to send these writes outside the project: refuse any symlink there, and write
+  # .gitignore with noclobber so a link that appears in between is never followed.
   case "$output_dir/" in
     "$root/.digest/"*)
+      for p in "$root/.digest" "$root/.digest/.gitignore" "$root/.digest/explain"; do
+        [ ! -L "$p" ] || die "$p is a symlink; refusing to write through it (remove it, or pass -o <dir>)"
+      done
       mkdir -p "$root/.digest" || die "cannot create $root/.digest"
-      [ -e "$root/.digest/.gitignore" ] || printf '*\n' >"$root/.digest/.gitignore" ;;
+      if [ ! -e "$root/.digest/.gitignore" ]; then
+        (set -C; printf '*\n' >"$root/.digest/.gitignore") 2>/dev/null \
+          || die "cannot create $root/.digest/.gitignore"
+      fi ;;
   esac
   mkdir -p "$output_dir" || die "cannot create output directory $output_dir"
 fi

@@ -297,6 +297,20 @@ for a in '-o x -p feat/auth' '--out x --teach feat/auth' '-o docs/a.html feat/au
   run "$a"
   [[ "$RC" == "2" && -z "$OUT" ]] || fail "'$a' should exit 2 with no JSON, got $RC: $OUT"
 done
+# 23. A repo-committed symlink under .digest must never redirect the writes outside the project.
+mv "$ROOT/.digest" "$TMP/digest-saved"
+for link in .digest .digest/.gitignore .digest/explain; do
+  rm -rf "$ROOT/.digest"; mkdir -p "$ROOT/.digest" "$TMP/outside"
+  [[ "$link" == ".digest" ]] && rmdir "$ROOT/.digest"
+  ln -s "$TMP/outside/target" "$ROOT/$link"
+  run 'feat/auth'
+  [[ "$RC" == "2" && -z "$OUT" ]] || fail "symlinked $link must be refused, got $RC: $OUT"
+  [[ ! -e "$TMP/outside/target" ]] || fail "symlinked $link was written through"
+done
+run '-o docs/kept feat/auth'
+[[ "$RC" == "0" ]] || fail "an explicit --out must still work beside a symlinked .digest: $(cat "$TMP/err")"
+rm -rf "$ROOT/.digest"; mv "$TMP/digest-saved" "$ROOT/.digest"
+
 run '-h'
 [[ "$OUT" == *'-o, --out <dir>'* && "$OUT" == *EXPLAIN_DIGEST_DIR* ]] || fail "help must list -o/--out and EXPLAIN_DIGEST_DIR"
 
