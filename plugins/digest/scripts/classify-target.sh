@@ -44,7 +44,15 @@ Options:
                         branch, a concise answer for a path, symbol or question
   -a, --as <kind>       Force the reading of the target: file, pr, branch, symbol, question
                         (branch also accepts a tag or a commit, e.g. -a branch v1)
+  -o, --out <dir>       Write the HTML explainer into this directory (cannot be combined with
+                        -p or -t). A relative path is taken from the project root
   -h, --help            Show this help message
+
+Where the HTML goes, first match wins:
+  1. -o/--out <dir>
+  2. $EXPLAIN_DIGEST_DIR
+  3. <project-root>/.digest/explain/ (.digest/ holds a .gitignore of its own, so git skips it)
+A relative directory is taken from the project root; ~ is expanded.
 
 Every flag also has its long form. Flags must stand alone (no -tp clusters). Put a question that
 contains a flag-like word in quotes.
@@ -60,6 +68,7 @@ Examples:
   /digest:explain feat/auth                # branch summary as an HTML file
   /digest:explain #42 --print              # pull request summary, printed in the chat
   /digest:explain main --as symbol         # read "main" as a symbol, not the branch
+  /digest:explain #42 -o docs/explainers   # keep this one: write it into docs/explainers/
 EOF
 }
 
@@ -102,6 +111,8 @@ audience="developer"
 teach=false
 print=false
 forced=""
+out=""
+out_set=false
 REST=()
 
 count=${#TOKENS[@]}
@@ -123,6 +134,10 @@ while [ "$i" -lt "$count" ]; do
       i=$((i + 1)); [ "$i" -lt "$count" ] || die "$t needs a kind ($KINDS)"
       forced=${TOKENS[$i]}
       case " $KINDS " in *" $forced "*) ;; *) die "--as: unknown kind '$forced' (use: $KINDS)" ;; esac ;;
+    -o|--out)
+      i=$((i + 1)); [ "$i" -lt "$count" ] || die "$t needs a directory"
+      out=${TOKENS[$i]}; out_set=true
+      [ -n "$out" ] || die "$t needs a directory" ;;
     *) REST+=("$t") ;;
   esac
   i=$((i + 1))
@@ -135,6 +150,12 @@ done
 if [ "$chosen" -gt 1 ]; then
   die "--teach and --print cannot be combined"
 fi
+if [ "$out_set" = true ] && [ "$chosen" -gt 0 ]; then
+  die "--out writes the HTML file, so it cannot be combined with --print or --teach"
+fi
+case "$out" in
+  *.html|*.htm) die "--out takes a directory, not a file name: the file is named explain-<slug>-<date>.html inside it" ;;
+esac
 
 target=""
 if [ "${#REST[@]}" -gt 0 ]; then target="${REST[*]}"; fi
@@ -252,6 +273,59 @@ esac
 if [ "$kind" != "empty" ] && [ -z "$slug" ]; then slug="topic"; fi
 
 # ---------------------------------------------------------------------------
+# Output directory: --out > $EXPLAIN_DIGEST_DIR > <root>/.digest/explain. Empty when no file is
+# written (--print, --teach). Relative paths are taken from the project root; ~ is expanded.
+# Created here, and a default under <root>/.digest gets a self-ignoring .gitignore, so the
+# user's own .gitignore is never edited.
+# ---------------------------------------------------------------------------
+
+resolve_dir() {
+  local d=$1
+  case "$d" in
+    "~")   d=$HOME ;;
+    "~/"*) d="$HOME/${d#\~/}" ;;
+  esac
+  case "$d" in
+    /*) ;;
+    *)  d="$root/${d#./}" ;;
+  esac
+  printf '%s' "${d%/}"
+}
+
+output_dir=""
+if [ "$print" = false ] && [ "$teach" = false ]; then
+  if [ "$out_set" = true ]; then
+    output_dir="$(resolve_dir "$out")"
+  elif [ -n "${EXPLAIN_DIGEST_DIR:-}" ]; then
+    output_dir="$(resolve_dir "$EXPLAIN_DIGEST_DIR")"
+  else
+    output_dir="$root/.digest/explain"
+  fi
+  # A cloned repo could commit .digest, anything under it, or .digest/.gitignore as a symlink (even
+  # a dangling one) to send these writes outside the project: refuse any symlink there, and write
+  # .gitignore with noclobber so a link that appears in between is never followed.
+  case "$output_dir/" in
+    "$root/.digest/"*)
+      for p in "$root/.digest" "$root/.digest/.gitignore" "$root/.digest/explain"; do
+        [ ! -L "$p" ] || die "$p is a symlink; refusing to write through it (remove it, or pass -o <dir>)"
+      done
+      # The file the agent writes (explain-<slug>-<date>.html) could itself be a committed link.
+      if [ -d "$root/.digest" ]; then
+        # -quit instead of a pipe to head (no SIGPIPE under pipefail); || true so an unreadable
+        # subfolder, which the agent cannot write into anyway, does not kill the script silently.
+        link="$(find "$root/.digest" -type l -print -quit 2>/dev/null || true)"
+        [ -z "$link" ] || die "$link is a symlink; refusing to write under .digest (remove it, or pass -o <dir>)"
+      fi
+      mkdir -p "$root/.digest" || die "cannot create $root/.digest"
+      if [ ! -e "$root/.digest/.gitignore" ]; then
+        (set -C; printf '*\n' >"$root/.digest/.gitignore") 2>/dev/null \
+          || die "cannot create $root/.digest/.gitignore"
+      fi ;;
+  esac
+  mkdir -p "$output_dir" || die "cannot create output directory $output_dir"
+fi
+
+# ---------------------------------------------------------------------------
 # Output
 # ---------------------------------------------------------------------------
 
@@ -273,11 +347,12 @@ jq -n \
   --arg kind "$kind" \
   --arg slug "$slug" \
   --arg resolved_line "$resolved_line" \
+  --arg output_dir "$output_dir" \
   --arg branch "$branch" \
   --arg base "$base" \
   --argjson on_base "$on_base" \
   --argjson diff_empty "$diff_empty" \
   --argjson gh_ok "$gh_ok" \
   '{help: false, audience: $audience, teach: $teach, print: $print, forced: $forced,
-    target: $target, kind: $kind, slug: $slug, resolved_line: $resolved_line,
+    target: $target, kind: $kind, slug: $slug, resolved_line: $resolved_line, output_dir: $output_dir,
     branch: $branch, base: $base, on_base: $on_base, diff_empty: $diff_empty, gh_ok: $gh_ok}'

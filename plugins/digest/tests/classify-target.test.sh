@@ -117,7 +117,7 @@ run ''
 
 # 9. gh_ok: missing gh, logged-out gh, logged-in gh.
 BIN="$TMP/bin"; mkdir -p "$BIN"
-for t in git jq tr sed basename cat; do ln -s "$(command -v "$t")" "$BIN/$t"; done
+for t in git jq tr sed basename cat mkdir find; do ln -s "$(command -v "$t")" "$BIN/$t"; done
 OUT="$(printf '%s' '#42' | env PATH="$BIN" "$SCRIPT" 2>"$TMP/err")" || fail "no-gh run failed: $(cat "$TMP/err")"
 [[ "$(field .gh_ok)" == "false" ]] || fail "gh missing should give gh_ok=false: $OUT"
 printf '#!/bin/sh\n[ "$1 $2" = "auth token" ] && exit "${FAKE_GH_AUTH:-0}"\nexit 0\n' >"$BIN/gh"
@@ -260,5 +260,71 @@ for a in '--html feat/auth' '-H feat/auth' '--html'; do
 done
 run 'feat/auth'
 printf '%s' "$OUT" | jq -e 'has("html") | not' >/dev/null || fail "the html JSON field must be gone: $OUT"
+
+# 22. Output directory: --out > $EXPLAIN_DIGEST_DIR > <root>/.digest/explain. Relative paths are
+#     taken from the project root, ~ is expanded, and no file is written for --print or --teach.
+ROOT="$(git rev-parse --show-toplevel)"
+unset EXPLAIN_DIGEST_DIR
+run 'feat/auth'
+[[ "$(field .output_dir)" == "$ROOT/.digest/explain" ]] || fail "default output_dir: $(field .output_dir)"
+[[ -d "$ROOT/.digest/explain" ]] || fail "the default output directory must be created"
+[[ "$(cat "$ROOT/.digest/.gitignore")" == "*" ]] || fail ".digest/.gitignore must ignore everything in .digest"
+[[ -z "$(git status --porcelain --untracked-files=all -- .digest)" ]] || fail "git must not see .digest/"
+git diff --quiet HEAD -- .gitignore 2>/dev/null && [[ ! -e .gitignore ]] || fail "the project's own .gitignore must not be touched"
+echo 'keep me' >"$ROOT/.digest/.gitignore"
+run 'feat/auth'
+[[ "$(cat "$ROOT/.digest/.gitignore")" == "keep me" ]] || fail "an existing .digest/.gitignore must not be overwritten"
+(cd src && run 'handleRetry' && [[ "$(field .output_dir)" == "$ROOT/.digest/explain" ]]) \
+  || fail "the default must be the project root's .digest, not the cwd's"
+
+EXPLAIN_DIGEST_DIR=notes/explain run 'feat/auth'
+[[ "$(field .output_dir)" == "$ROOT/notes/explain" && -d "$ROOT/notes/explain" ]] \
+  || fail "relative EXPLAIN_DIGEST_DIR must resolve from the project root: $(field .output_dir)"
+EXPLAIN_DIGEST_DIR="$TMP/shared/" run 'feat/auth'
+[[ "$(field .output_dir)" == "$TMP/shared" ]] || fail "absolute EXPLAIN_DIGEST_DIR is used as is: $(field .output_dir)"
+EXPLAIN_DIGEST_DIR="$TMP/shared" run '-o ./docs/kept feat/auth'
+[[ "$(field .output_dir)" == "$ROOT/docs/kept" && -d "$ROOT/docs/kept" ]] \
+  || fail "--out must win over EXPLAIN_DIGEST_DIR and resolve from the root: $(field .output_dir)"
+HOME="$TMP/home" run '--out ~/ex #42'
+[[ "$(field .output_dir)" == "$TMP/home/ex" ]] || fail "--out must expand ~: $(field .output_dir)"
+
+for a in '-p feat/auth' '-t feat/auth'; do
+  EXPLAIN_DIGEST_DIR="$TMP/never" run "$a"
+  [[ "$RC" == "0" && -z "$(field .output_dir)" ]] || fail "'$a' writes no file, so output_dir must be empty: $OUT"
+done
+[[ ! -e "$TMP/never" ]] || fail "--print / --teach must not create a directory"
+for a in '-o x -p feat/auth' '--out x --teach feat/auth' '-o docs/a.html feat/auth' '-o'; do
+  run "$a"
+  [[ "$RC" == "2" && -z "$OUT" ]] || fail "'$a' should exit 2 with no JSON, got $RC: $OUT"
+done
+# 23. A repo-committed symlink under .digest must never redirect the writes outside the project.
+mv "$ROOT/.digest" "$TMP/digest-saved"
+for link in .digest .digest/.gitignore .digest/explain; do
+  rm -rf "$ROOT/.digest"; mkdir -p "$ROOT/.digest" "$TMP/outside"
+  [[ "$link" == ".digest" ]] && rmdir "$ROOT/.digest"
+  ln -s "$TMP/outside/target" "$ROOT/$link"
+  run 'feat/auth'
+  [[ "$RC" == "2" && -z "$OUT" ]] || fail "symlinked $link must be refused, got $RC: $OUT"
+  [[ ! -e "$TMP/outside/target" ]] || fail "symlinked $link was written through"
+done
+rm -rf "$ROOT/.digest"; mkdir -p "$ROOT/.digest/explain"
+ln -s "$TMP/outside/target" "$ROOT/.digest/explain/explain-pr-42-2026-12-16.html"
+run '#42'
+[[ "$RC" == "2" && -z "$OUT" ]] || fail "a symlinked explainer file under .digest must be refused, got $RC: $OUT"
+# An unreadable folder, or many links, must not end the script without a message.
+rm -rf "$ROOT/.digest"; mkdir -p "$ROOT/.digest/explain/locked"; chmod 000 "$ROOT/.digest/explain/locked"
+run 'feat/auth'
+chmod 755 "$ROOT/.digest/explain/locked"
+[[ "$RC" == "0" ]] || fail "an unreadable folder under .digest must not fail the run, got $RC: $(cat "$TMP/err")"
+rm -rf "$ROOT/.digest"; mkdir -p "$ROOT/.digest/x"
+for n in $(seq 1 3000); do ln -s "$TMP/outside/l$n" "$ROOT/.digest/x/l$n"; done
+run 'feat/auth'
+[[ "$RC" == "2" ]] && grep -q 'is a symlink' "$TMP/err" || fail "many links must give the symlink error, got $RC: $(cat "$TMP/err")"
+run '-o docs/kept feat/auth'
+[[ "$RC" == "0" ]] || fail "an explicit --out must still work beside a symlinked .digest: $(cat "$TMP/err")"
+rm -rf "$ROOT/.digest"; mv "$TMP/digest-saved" "$ROOT/.digest"
+
+run '-h'
+[[ "$OUT" == *'-o, --out <dir>'* && "$OUT" == *EXPLAIN_DIGEST_DIR* ]] || fail "help must list -o/--out and EXPLAIN_DIGEST_DIR"
 
 echo "ok: classify-target"

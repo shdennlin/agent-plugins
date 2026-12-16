@@ -15,6 +15,7 @@ You will receive:
 - **Render checker path** (`html` output only, optional): in Codex, `../../scripts/check-render.sh` relative to this skill directory
 - The reference stylesheet and the component files sit next to the template: `html-explainer-style.css` and `components/` (in Codex, `../../templates/html-explainer-style.css` and `../../templates/components/`)
 - **Output slug**: filename slug for the output
+- **Output directory** (`html` output only): absolute directory for the file, already created
 
 ## Audience Calibration
 
@@ -92,7 +93,7 @@ cd "$PROJECT_ROOT" && git show --no-patch --format=full <hash>        # read the
 | Before / after | changes |
 | Evidence in collapsed `<details>` (commands run, key commits by short hash, code excerpts) | always |
 
-Calibrate all prose to the **Audience**; write in English unless the user asked for another language, and grade each important claim `measured`, `read` or `inferred` as the template says. Write the file to `$PROJECT_ROOT/explain-<slug>-<YYYY-MM-DD>.html` using the Write tool.
+Calibrate all prose to the **Audience**; write in English unless the user asked for another language, and grade each important claim `measured`, `read` or `inferred` as the template says. Write the file to `<Output directory>/explain-<slug>-<YYYY-MM-DD>.html` using the Write tool.
 
 ### Step 4b: Check the explainer (`html` output only)
 
@@ -119,7 +120,7 @@ Steps 1–5 above are for state targets. For a change target:
 - **Gather the change**: for `pr`, `gh pr view <N> --json title,body,files,commits,baseRefName` and `gh pr diff <N>` (`<N>` is the PR number without the `#`: in a shell, `#42` starts a comment and gh would silently show the current branch's PR); for `branch` and `current-branch`, `git log <Base>..<target>` and `git diff <Base>...<target>` (the target is `HEAD` for `current-branch`). If `gh` fails at runtime for a `pr`, stop and say: `gh is unavailable or not logged in, so PR #<n> cannot be read. Pass the branch name instead: /digest:explain <branch>`.
 - **Classify**: the primary change type (feat, fix, refactor, docs, perf, test, chore, breaking) and a risk level (low, medium, high, critical) with the reason in one line.
 - **`print` output** (change targets): write nothing to disk. Return only the audience-calibrated card in rich markdown: What, Why, Impact, Key changes, Breaking changes, change type and risk, a file breakdown with a one-line note per file, a suggested reading order by dependency, and the key concepts someone unfamiliar with the codebase needs. About a one-minute read.
-- **`html` output** (the default): read the HTML template and follow its content floor for a change (every changed file with `+N −M`, a Where-to-focus list, a risk mark per file, the required topics); find the downstream consumers by grepping for imports of the changed files. Write `$PROJECT_ROOT/explain-<slug>-<YYYY-MM-DD>.html`, check it (Step 4b), then print one paragraph of conclusion plus `📄 Explainer written to: <path>`.
+- **`html` output** (the default): read the HTML template and follow its content floor for a change (every changed file with `+N −M`, a Where-to-focus list, a risk mark per file, the required topics); find the downstream consumers by grepping for imports of the changed files. Write `<Output directory>/explain-<slug>-<YYYY-MM-DD>.html`, check it (Step 4b), then print one paragraph of conclusion plus `📄 Explainer written to: <path>`.
 - Calibrate to the audience with the table above.
 
 ## Print mode (state targets)
