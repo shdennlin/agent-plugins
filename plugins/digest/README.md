@@ -10,7 +10,7 @@ AI agents generate specs, branches, PRs, and docs — but understanding what the
 
 | Command | Purpose |
 |---------|---------|
-| `/digest:explain [target] [-f|--for <audience>] [-t|--teach] [-p|--print] [-a|--as <kind>]` | Explain code state, or summarize what a PR, branch, or the current branch changes — an HTML explainer (`--print` answers in chat instead), or a short lesson (`--teach`) |
+| `/digest:explain [target] [-f|--for <audience>] [-t|--teach] [-p|--print] [-a|--as <kind>] [-o|--out <dir>]` | Explain code state, or summarize what a PR, branch, or the current branch changes — an HTML explainer (`--print` answers in chat instead), or a short lesson (`--teach`) |
 | `/digest:release [from] [to] [--dev] [--user] [--write] [--out <file>]` | Generate release notes from commit ranges |
 | `/digest:weekly [date-range] [--projects <list>] [--brief] [--detail] [--write]` | Synthesize multi-project recall digest over a time window |
 
@@ -52,6 +52,9 @@ AI agents generate specs, branches, PRs, and docs — but understanding what the
 
 # Onboarding tour for a new teammate
 /digest:explain src/ -f "new teammate"
+
+# Keep this one: write it into docs/explainers/
+/digest:explain #42 -o docs/explainers
 ```
 
 The first line of every run says how the target was read (`解析為:branch main`); `--as <kind>` (`file`, `pr`, `branch`, `symbol`, `question`) forces another reading. A target is classified in this order: an existing path, then `#N`, then a local or remote-tracking branch, then an identifier-like symbol, then a free-form question.
@@ -210,7 +213,13 @@ Free-form audience string calibrates both material and language. `-f manager` le
 
 ### HTML explainer (the default for every target)
 
-A single self-contained HTML file — zero external requests, inline SVG diagrams (layer/dependency, call-chain, why-chain, evolution timeline), light/dark via `prefers-color-scheme`, deep sections in collapsible `<details>`. Opens from `file://` with no network. File: `explain-<slug>-<date>.html` in the project root.
+A single self-contained HTML file — zero external requests, inline SVG diagrams (layer/dependency, call-chain, why-chain, evolution timeline), light/dark via `prefers-color-scheme`, deep sections in collapsible `<details>`. Opens from `file://` with no network. File: `explain-<slug>-<date>.html`, in the first of:
+
+1. `-o/--out <dir>` — for an explainer you want to keep, e.g. `docs/explainers`
+2. `$EXPLAIN_DIGEST_DIR` — to change the default everywhere (shell rc or `settings.json` `env`)
+3. `<project-root>/.digest/explain/` — the default; `.digest/` holds its own `.gitignore` (`*`), so git skips it and your `.gitignore` is never edited
+
+A relative directory is taken from the project root, so `EXPLAIN_DIGEST_DIR=docs/explainers` means that folder in each project; an absolute one is used as is. Most explainers describe the code at one moment and go stale, so the default is a throwaway folder; keep the ones that record history (a PR or branch summary, design rationale) with `--out`. Before 3.3.0 the file went to the project root.
 
 For a change target (`#PR`, branch, current branch) the page accounts for every changed file with its `+N −M`, lists where a reviewer should look first, marks each file's risk (low, worth a look, needs attention), and covers what changed and why, the impact, breaking changes and migration, design decisions, questions for the author, and downstream consumers. The layout is the model's choice; the rules it must follow (no external requests, light and dark, no colored edge bars, no cards inside cards, at most 5 emoji) are in `templates/html-explainer.md`.
 

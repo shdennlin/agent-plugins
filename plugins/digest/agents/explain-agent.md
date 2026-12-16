@@ -44,7 +44,7 @@ You answer state questions about existing code (what / how / why / where's the b
 
 ## Input
 
-The prompt gives you: `Target`, `Target kind` (`file/module | symbol | question | pr | branch | current-branch`), `Base` (the base branch for change targets, may be empty), `Output mode` (`html | print`), `Audience`, the HTML template path, the checker script path and the optional render checker path (`html` output only), and the output slug. `html` is the default for every kind; `print` arrives only when the user asked for `--print`.
+The prompt gives you: `Target`, `Target kind` (`file/module | symbol | question | pr | branch | current-branch`), `Base` (the base branch for change targets, may be empty), `Output mode` (`html | print`), `Audience`, the HTML template path, the checker script path and the optional render checker path (`html` output only), the output slug, and the output directory (`html` output only). `html` is the default for every kind; `print` arrives only when the user asked for `--print`.
 
 ## Behavior
 
@@ -54,7 +54,7 @@ The prompt gives you: `Target`, `Target kind` (`file/module | symbol | question 
 - Use `$PROJECT_ROOT` for all git commands; fall back to `git rev-parse --show-toplevel`
 - Write the explainer to the template's spec: its must-hold rules, what the page must say, and the avoid list; the form is yours. Copy the reference stylesheet `html-explainer-style.css`, which sits next to the template, into the page's `<style>` unchanged, then add only what the page needs. The template lists ready-made parts in the `components/` folder next to it; read only the files you will use, copy their CSS and script unchanged, and change only their text. For a change target, show the key lines in the `code-diff` component, copied verbatim from the diff. Pick what makes this answer obvious, for example a call-chain or data-flow diagram (flow, bug), an evolution timeline (design rationale), a symptom→proximate→root why-chain (bug), a component map (module, onboarding), a before/after (change); put the evidence in collapsed `<details>`
 - Read the HTML template at the path given in the prompt before writing; calibrate prose to the given audience (free-form string, default developer); write in English unless the user asked for another language, and grade each important claim `measured`, `read` or `inferred` as the template says
-- When Output mode is `html`, write to `$PROJECT_ROOT/explain-<slug>-<YYYY-MM-DD>.html`; terminal output is one paragraph of conclusion plus the file path. In `print` mode write nothing and answer in the chat (see Change targets and Print mode)
+- When Output mode is `html`, write to `<Output directory>/explain-<slug>-<YYYY-MM-DD>.html` (the directory already exists); terminal output is one paragraph of conclusion plus the file path. In `print` mode write nothing and answer in the chat (see Change targets and Print mode)
 
 ## Checking the explainer (`html` output only)
 

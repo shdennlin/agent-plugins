@@ -30,6 +30,17 @@ done
 # 4. Card mode writes no file, so the Claude agent's Behavior must not write the HTML unconditionally.
 grep -q 'When Output mode is `html`, write to' "$AGENT" || fail "agent Behavior must scope the file write to html mode"
 
+# 4b. The file goes to the script's output_dir (--out > $EXPLAIN_DIGEST_DIR > .digest/explain), never
+#     to the project root: every writer names the directory the script resolved.
+grep -q '`<output_dir>/explain-' "$CMD" || fail "conversation mode must write into output_dir"
+[[ "$(grep -c '    Output directory: <output_dir' "$CMD")" == "2" ]] || fail "both dispatch prompts must pass Output directory"
+for f in "$AGENT" "$CODEX"; do
+  grep -q '<Output directory>/explain-' "$f" || fail "$f must write into the Output directory"
+done
+grep -n 'PROJECT_ROOT/explain-\|<project-root>/explain-' "$CMD" "$AGENT" "$CODEX" "$SKILL" "$README" \
+  && fail "an explainer path still points at the project root"
+grep -q 'EXPLAIN_DIGEST_DIR' "$README" && grep -q 'EXPLAIN_DIGEST_DIR' "$SKILL" || fail "README and SKILL must name EXPLAIN_DIGEST_DIR"
+
 # 5. The command stops, with a message, when a branch target has nothing to compare.
 grep -q 'has no changes against' "$CMD" || fail "command needs the no-changes stop for a branch target"
 grep -q 'No base branch' "$CMD" || fail "command needs the no-base stop for a branch target"
@@ -86,10 +97,10 @@ for f in "$AGENT" "$CODEX"; do
   grep -q -i 'fix' "$f" && grep -q -- '--numstat' "$f" || fail "$f must say to fix what the checker reports and pass --numstat for change targets"
 done
 
-# 12. Version 3.2.0 in both manifests, and the README admits the python3 dependency.
-[[ "$(jq -r .version "$D/.claude-plugin/plugin.json")" == "3.2.0" ]] || fail "plugin.json must be 3.2.0"
-[[ "$(jq -r '.plugins[] | select(.name=="digest") | .version' "$D/../../.claude-plugin/marketplace.json")" == "3.2.0" ]] \
-  || fail "marketplace.json digest entry must be 3.2.0"
+# 12. Version 3.3.0 in both manifests, and the README admits the python3 dependency.
+[[ "$(jq -r .version "$D/.claude-plugin/plugin.json")" == "3.3.0" ]] || fail "plugin.json must be 3.3.0"
+[[ "$(jq -r '.plugins[] | select(.name=="digest") | .version' "$D/../../.claude-plugin/marketplace.json")" == "3.3.0" ]] \
+  || fail "marketplace.json digest entry must be 3.3.0"
 grep -q 'python3' "$README" || fail "README must name python3 as a requirement of the checker"
 grep -q 'check-explainer' "$README" || fail "README must mention the explainer checker"
 
