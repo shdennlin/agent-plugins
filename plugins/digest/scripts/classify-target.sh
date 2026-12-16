@@ -311,7 +311,9 @@ if [ "$print" = false ] && [ "$teach" = false ]; then
       done
       # The file the agent writes (explain-<slug>-<date>.html) could itself be a committed link.
       if [ -d "$root/.digest" ]; then
-        link="$(find "$root/.digest" -type l -print 2>/dev/null | head -n 1)"
+        # -quit instead of a pipe to head (no SIGPIPE under pipefail); || true so an unreadable
+        # subfolder, which the agent cannot write into anyway, does not kill the script silently.
+        link="$(find "$root/.digest" -type l -print -quit 2>/dev/null || true)"
         [ -z "$link" ] || die "$link is a symlink; refusing to write under .digest (remove it, or pass -o <dir>)"
       fi
       mkdir -p "$root/.digest" || die "cannot create $root/.digest"

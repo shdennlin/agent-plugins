@@ -117,7 +117,7 @@ run ''
 
 # 9. gh_ok: missing gh, logged-out gh, logged-in gh.
 BIN="$TMP/bin"; mkdir -p "$BIN"
-for t in git jq tr sed basename cat mkdir find head; do ln -s "$(command -v "$t")" "$BIN/$t"; done
+for t in git jq tr sed basename cat mkdir find; do ln -s "$(command -v "$t")" "$BIN/$t"; done
 OUT="$(printf '%s' '#42' | env PATH="$BIN" "$SCRIPT" 2>"$TMP/err")" || fail "no-gh run failed: $(cat "$TMP/err")"
 [[ "$(field .gh_ok)" == "false" ]] || fail "gh missing should give gh_ok=false: $OUT"
 printf '#!/bin/sh\n[ "$1 $2" = "auth token" ] && exit "${FAKE_GH_AUTH:-0}"\nexit 0\n' >"$BIN/gh"
@@ -311,6 +311,15 @@ rm -rf "$ROOT/.digest"; mkdir -p "$ROOT/.digest/explain"
 ln -s "$TMP/outside/target" "$ROOT/.digest/explain/explain-pr-42-2026-12-16.html"
 run '#42'
 [[ "$RC" == "2" && -z "$OUT" ]] || fail "a symlinked explainer file under .digest must be refused, got $RC: $OUT"
+# An unreadable folder, or many links, must not end the script without a message.
+rm -rf "$ROOT/.digest"; mkdir -p "$ROOT/.digest/explain/locked"; chmod 000 "$ROOT/.digest/explain/locked"
+run 'feat/auth'
+chmod 755 "$ROOT/.digest/explain/locked"
+[[ "$RC" == "0" ]] || fail "an unreadable folder under .digest must not fail the run, got $RC: $(cat "$TMP/err")"
+rm -rf "$ROOT/.digest"; mkdir -p "$ROOT/.digest/x"
+for n in $(seq 1 3000); do ln -s "$TMP/outside/l$n" "$ROOT/.digest/x/l$n"; done
+run 'feat/auth'
+[[ "$RC" == "2" ]] && grep -q 'is a symlink' "$TMP/err" || fail "many links must give the symlink error, got $RC: $(cat "$TMP/err")"
 run '-o docs/kept feat/auth'
 [[ "$RC" == "0" ]] || fail "an explicit --out must still work beside a symlinked .digest: $(cat "$TMP/err")"
 rm -rf "$ROOT/.digest"; mv "$TMP/digest-saved" "$ROOT/.digest"
