@@ -393,7 +393,12 @@ that it belongs to an AI tool rather than to human code review. What each file h
   never splits. `/reviewer:init --migrate-records` moves them (add `-n` to list first). It stops before moving
   anything when a name exists in both folders, never follows a symlink, and does not commit; when the old folder is in
   a nested repository, both repositories have changes to commit.
-- **Another place**: set `AGENTIC_REVIEWER_DIR` (absolute, or relative to the git root).
+- **Linked worktrees** (`git worktree add`) write to the main checkout's records folder, not their own: a worktree is
+  removed when its branch lands, and an older records folder that was never committed cannot be seen from it. Rules
+  are still read from the worktree. A submodule is its own repository and keeps its own records; to gather several
+  repositories in one folder, set `AGENTIC_REVIEWER_DIR` to an absolute path.
+- **Another place**: set `AGENTIC_REVIEWER_DIR` (absolute, or relative to the git root; in a linked worktree, to the
+  main checkout).
 - **Rules do not move**: they stay in `openspec/config.yaml` or `.claude/reviewer/rules.yaml`, with the tools that read them.
 - `scripts/read-rules.cjs` (`--paths`) is the one place that decides all of this; every record write goes through its
   `appendRecord`, which refuses a record file that is a symlink.
@@ -451,7 +456,7 @@ See [`.codex/INSTALL.md`](.codex/INSTALL.md) for Codex-native installation via s
 
 ## Changelog
 
-- **1.25.0** (unreleased) — records move to `.agentic-reviewer/` at the git root (legacy folders are read and written until `/reviewer:init --migrate-records` moves them; `AGENTIC_REVIEWER_DIR` overrides; every record write refuses a symlinked file); new `/reviewer:retro` (inventory, per-facet extracts, a Sonnet analyst per facet, `retros.jsonl`).
+- **1.25.0** (unreleased) — records move to `.agentic-reviewer/` at the git root (of the main checkout, when run in a linked worktree; legacy folders are read and written until `/reviewer:init --migrate-records` moves them; `AGENTIC_REVIEWER_DIR` overrides; every record write refuses a symlinked file); new `/reviewer:retro` (inventory, per-facet extracts, a Sonnet analyst per facet, `retros.jsonl`).
 - **1.24.0** — the first-draft quality ruler: launch rows, rule ids, per-change filing of several-change runs, the ruler and `round1` on the run row, history by changes, question checks before asking, labels, `quality-report.cjs`, verification changes, and rule candidates that wait for a paired probe; plus the per-role token split, the third-run checkpoint and `history-report.cjs` from earlier on the branch.
 - **1.23.0** — a human answer reaches the log: the Step 5 answers of `/reviewer:spec-dual` (fix, accept or defer, with an optional one-line `note`) settle the `escalated` rows of their root before the rounds are folded and logged, in one call to `scripts/finish-spec-dual.cjs` (`apply-answers.cjs`, then `fold-findings.cjs` and `log-findings.cjs`, then `record-run.cjs`); new outcome `accepted` (kept out of `--from-history` rule candidates); history findings carry `root` in the workflow output; spec-dual rows carry the Workflow `runId` as `run_id` and every run appends a `runs.jsonl` row (tokens, duration and agents read from the runtime's `wf_*.json`, null when absent); `settle-findings.cjs` exits 1 and names the filter when nothing matches; `log-findings.cjs` rejects an empty `--run-id`.
 - **1.22.1** — `verify_review` refuses a symlinked `verify/` directory (a pre-placed link would have let a verifier batch be written outside the run dir); the verify directory is lstat-checked and realpath-confirmed before the write.

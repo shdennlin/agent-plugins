@@ -247,3 +247,77 @@ test('appendRecord only writes names from RECORD_FILES', () => {
   const root = mk({ 'README.md': 'x' })
   assert.throws(() => appendRecord(resolvePaths(root), '../escape.jsonl', '{}\n'), /not a record file/)
 })
+
+// --- a linked worktree writes to the main checkout's records
+const { recordsRoot } = require('../scripts/read-rules.cjs')
+const sh = (cwd, ...args) => { const r = spawnSync('git', args, { cwd, encoding: 'utf8' }); assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`); return r.stdout }
+// a repository with one commit (the given files, tracked) and a linked worktree on a new branch; real paths, as git prints them
+function repoWithWorktree(tracked, opts = []) {
+  const main = fs.realpathSync(mk(tracked)), wt = main + '-wt'
+  dirs.push(wt)
+  sh(main, 'init', '-q', ...opts)
+  sh(main, 'add', '-A'); sh(main, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'init')
+  sh(main, 'worktree', 'add', '-q', '-b', 'feature', wt)
+  return { main, wt }
+}
+const withoutEnv = (fn) => { const old = process.env.AGENTIC_REVIEWER_DIR; delete process.env.AGENTIC_REVIEWER_DIR; try { return fn() } finally { if (old !== undefined) process.env.AGENTIC_REVIEWER_DIR = old } }
+
+test('linked worktree: records go to the main checkout, rules are still read from the worktree', () => withoutEnv(() => {
+  const { main, wt } = repoWithWorktree({ 'openspec/config.yaml': 'rules:\n' })
+  assert.equal(recordsRoot(main), main); assert.equal(recordsRoot(wt), main)
+  const p = resolvePaths(wt)
+  assert.equal(p.git_root, wt); assert.equal(p.rules_target, path.join(wt, 'openspec/config.yaml')); assert.equal(p.rules_exists, true)
+  assert.equal(p.records_root, main); assert.equal(p.records_kind, 'agentic')
+  assert.equal(p.records_dir, path.join(main, '.agentic-reviewer')); assert.equal(p.history_path, path.join(main, '.agentic-reviewer/history.jsonl'))
+  assert.equal(resolvePaths(main).records_dir, p.records_dir)
+}))
+test('linked worktree: an untracked legacy folder in the main checkout is found, so history does not split', () => withoutEnv(() => {
+  const { main, wt } = repoWithWorktree({ 'README.md': 'x' })
+  fs.mkdirSync(path.join(main, '.claude/reviewer'), { recursive: true }); fs.writeFileSync(path.join(main, '.claude/reviewer/history.jsonl'), '{"a":1}\n')
+  assert.equal(fs.existsSync(path.join(wt, '.claude')), false)        // the worktree cannot see it
+  const p = resolvePaths(wt)
+  assert.equal(p.records_kind, 'legacy'); assert.equal(p.records_dir, path.join(main, '.claude/reviewer'))
+  assert.deepEqual({ kind: p.records_kind, dir: p.records_dir }, { kind: resolvePaths(main).records_kind, dir: resolvePaths(main).records_dir })
+}))
+test('linked worktree: the legacy folder name follows the main checkout, not the branch', () => withoutEnv(() => {
+  const { main, wt } = repoWithWorktree({ 'README.md': 'x' })
+  fs.mkdirSync(path.join(wt, 'openspec'))                             // only the branch has openspec/
+  const p = resolvePaths(wt)
+  assert.equal(p.rules_kind, 'openspec'); assert.equal(p.legacy_dir, path.join(main, '.claude/reviewer'))
+}))
+test('linked worktree: appendRecord and --ensure write in the main checkout and leave the worktree clean', () => withoutEnv(() => {
+  const { main, wt } = repoWithWorktree({ 'README.md': 'x' })
+  appendRecord(resolvePaths(wt), 'history.jsonl', '{"a":1}\n')
+  assert.equal(fs.readFileSync(path.join(main, '.agentic-reviewer/history.jsonl'), 'utf8'), '{"a":1}\n')
+  assert.equal(fs.readFileSync(path.join(main, '.agentic-reviewer/README.md'), 'utf8').split('\n')[0], MARKER_LINE)
+  const env = { ...process.env }; delete env.AGENTIC_REVIEWER_DIR
+  const r = spawnSync('node', [SCRIPT, '--paths', '--ensure'], { cwd: wt, encoding: 'utf8', env })
+  assert.equal(r.status, 0, r.stderr); assert.equal(JSON.parse(r.stdout).records_dir, path.join(main, '.agentic-reviewer'))
+  assert.equal(fs.existsSync(path.join(wt, '.agentic-reviewer')), false)
+  assert.equal(sh(wt, 'status', '--porcelain'), '')
+}))
+test('linked worktree: a relative AGENTIC_REVIEWER_DIR is resolved in the main checkout', () => {
+  const { main, wt } = repoWithWorktree({ 'README.md': 'x' })
+  const old = process.env.AGENTIC_REVIEWER_DIR
+  try {
+    process.env.AGENTIC_REVIEWER_DIR = 'records/here'
+    const p = resolvePaths(wt); assert.equal(p.records_kind, 'custom'); assert.equal(p.records_dir, path.join(main, 'records/here'))
+  } finally { if (old === undefined) delete process.env.AGENTIC_REVIEWER_DIR; else process.env.AGENTIC_REVIEWER_DIR = old }
+})
+test('linked worktree: a symlinked records folder in the main checkout is still refused', () => withoutEnv(() => {
+  const { main, wt } = repoWithWorktree({ 'README.md': 'x' })
+  const outside = fs.realpathSync(mk({ 'history.jsonl': '' }))
+  fs.symlinkSync(outside, path.join(main, '.agentic-reviewer'))
+  assert.throws(() => ensureRecordsDir(resolvePaths(wt)), /symlink/)
+}))
+test('recordsRoot leaves every other layout alone: a folder inside a repository, a nested repository, a bare repository\'s worktree, no repository', () => withoutEnv(() => {
+  const { main, wt } = repoWithWorktree({ 'sub/README.md': 'x' })
+  assert.equal(recordsRoot(path.join(wt, 'sub')), path.join(wt, 'sub'))   // not the top of the worktree: unchanged
+  const nested = path.join(wt, 'nested'); fs.mkdirSync(nested); sh(nested, 'init', '-q')
+  assert.equal(recordsRoot(nested), nested)                               // its own repository
+  const bare = fs.realpathSync(mk({})), bwt = bare + '-wt'; dirs.push(bwt)
+  sh(bare, 'init', '-q', '--bare')
+  sh(bare, '-c', 'user.email=t@t', '-c', 'user.name=t', 'worktree', 'add', '-q', '--orphan', '-b', 'b', bwt)
+  assert.equal(recordsRoot(bwt), bwt)                                     // no main checkout to hold records
+  const plain = mk({ 'README.md': 'x' }); assert.equal(recordsRoot(plain), plain)   // no repository at all
+}))

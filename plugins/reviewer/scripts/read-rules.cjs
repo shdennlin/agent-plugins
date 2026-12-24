@@ -9,7 +9,7 @@
 //
 //   node read-rules.cjs [--root <abs>]            rules
 //   node read-rules.cjs --paths [--root <abs>]    { git_root, rules_kind, rules_target, rules_exists, records_dir,
-//                                                   records_kind, legacy_dir, history_path }
+//                                                   records_kind, records_root, legacy_dir, history_path }
 //   node read-rules.cjs --paths --ensure ...       the same, after creating the records folder (setup scripts)
 //
 // Missing files are not errors (exit 0, empty arrays, source null). Exit 2 only when a file
@@ -112,6 +112,8 @@ function readRules(root = gitRoot()) {
 //              /reviewer:init --migrate-records moves them, so history never splits across two folders)
 //            otherwise <git-root>/.agentic-reviewer/ (a new project)                   -> 'agentic'
 // Records stay at the git root even when openspec/ is a nested repository; rules stay with their reader.
+// In a linked worktree (`git worktree add`) the records belong to the main checkout (recordsRoot below); the rules
+// are still read from the worktree, where the branch under review keeps its own copy.
 const RECORDS_DIR = '.agentic-reviewer'
 const LEGACY_OPENSPEC = 'openspec/reviews'
 const LEGACY_PORTABLE = '.claude/reviewer'
@@ -127,14 +129,33 @@ const holdsRecords = (dir) => RECORD_FILES.some((f) => fs.existsSync(path.join(d
 // a folder whose entries are all ours (record files, the runs/ scratch folder, the README) is a records folder
 const onlyOurs = (dir) => fs.readdirSync(dir).every((e) => RECORD_FILES.includes(e) || e === 'runs' || e === 'README.md')
 
-// Where records go once migrated: $AGENTIC_REVIEWER_DIR, else <git-root>/.agentic-reviewer.
-const recordsTarget = (root) => (process.env.AGENTIC_REVIEWER_DIR ? path.resolve(root, process.env.AGENTIC_REVIEWER_DIR) : path.join(root, RECORDS_DIR))
+// The checkout that owns the records. For the top of a linked worktree that is the main checkout: a worktree is
+// removed when its branch lands and untracked records in it go with it, and a legacy folder that was never committed
+// cannot be seen from it, so the worktree would start a second history. Everything else is its own records root: a
+// main checkout, a submodule, a folder inside a repository, a folder that is no repository, a worktree of a bare one.
+const real = (p) => { try { return fs.realpathSync(p) } catch { return path.resolve(p) } }
+function recordsRoot(root) {
+  const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+  try {
+    const [gitDir, commonDir, top] = git('rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir', '--show-toplevel').trim().split('\n')
+    if (!gitDir || !commonDir || !top || real(gitDir) === real(commonDir) || real(top) !== real(root)) return root
+    // the first entry of the list is always the main worktree; a bare repository has no checkout to hold records
+    const first = git('worktree', 'list', '--porcelain').split('\n\n')[0].split('\n')
+    const main = (first.find((l) => l.startsWith('worktree ')) || '').slice('worktree '.length)
+    if (!main || first.includes('bare') || real(main) === real(root) || !fs.statSync(main).isDirectory()) return root
+    return main
+  } catch { return root }
+}
+
+// Where records go once migrated: $AGENTIC_REVIEWER_DIR, else <records-root>/.agentic-reviewer.
+const recordsTarget = (root) => { const base = recordsRoot(root); return process.env.AGENTIC_REVIEWER_DIR ? path.resolve(base, process.env.AGENTIC_REVIEWER_DIR) : path.join(base, RECORDS_DIR) }
 
 function resolvePaths(root = gitRoot()) {
   const openspec = fs.existsSync(path.join(root, 'openspec'))
   const target = path.join(root, openspec ? CONFIG : FALLBACK)
-  const agentic = path.join(root, RECORDS_DIR)
-  const legacy = path.join(root, openspec ? LEGACY_OPENSPEC : LEGACY_PORTABLE)
+  const base = recordsRoot(root)
+  const agentic = path.join(base, RECORDS_DIR)
+  const legacy = path.join(base, (base === root ? openspec : fs.existsSync(path.join(base, 'openspec'))) ? LEGACY_OPENSPEC : LEGACY_PORTABLE)
   const env = process.env.AGENTIC_REVIEWER_DIR
   let kind, dir
   if (env) { kind = 'custom'; dir = recordsTarget(root) }
@@ -148,6 +169,7 @@ function resolvePaths(root = gitRoot()) {
     rules_exists: fs.existsSync(target),
     records_dir: dir,
     records_kind: kind,
+    records_root: base,
     legacy_dir: legacy,
     history_path: path.join(dir, 'history.jsonl'),
   }
@@ -156,7 +178,7 @@ function resolvePaths(root = gitRoot()) {
 // Create the records folder before a write. A legacy folder is only created. A new folder gets the marker README.
 // An existing folder that holds a record file is ours: a missing marker is added back, but a README that is there is
 // never overwritten. Any other non-empty folder without the marker belongs to something else: nothing is written.
-// Unless AGENTIC_REVIEWER_DIR names the folder, it must be a real directory inside the git root (no symlink), and
+// Unless AGENTIC_REVIEWER_DIR names the folder, it must be a real directory inside the records root (no symlink), and
 // README.md is never followed through a symlink.
 const lstat = (p) => { try { return fs.lstatSync(p) } catch { return null } }
 function ensureRecordsDir(paths) {
@@ -165,7 +187,7 @@ function ensureRecordsDir(paths) {
   const st = lstat(dir)
   if (st && paths.records_kind !== 'custom') {
     if (st.isSymbolicLink()) throw new Error(`${dir} is a symlink; refusing to write records through it`)
-    const real = fs.realpathSync(dir), top = fs.realpathSync(paths.git_root)
+    const real = fs.realpathSync(dir), top = fs.realpathSync(paths.records_root || paths.git_root)
     if (!real.startsWith(top + path.sep)) throw new Error(`${dir} resolves outside the repository (${real})`)
   }
   if (st && !st.isDirectory() && !st.isSymbolicLink()) throw new Error(`${dir} exists and is not a directory`)
@@ -197,7 +219,7 @@ function appendRecord(paths, name, text) {
   } finally { fs.closeSync(fd) }
 }
 
-module.exports = { readRules, parseRulesYaml, resolvePaths, recordsTarget, ensureRecordsDir, appendRecord, RECORD_FILES, MARKER_LINE, AREAS, ruleId }
+module.exports = { readRules, parseRulesYaml, resolvePaths, recordsRoot, recordsTarget, ensureRecordsDir, appendRecord, RECORD_FILES, MARKER_LINE, AREAS, ruleId }
 
 if (require.main === module) {
   const argv = process.argv.slice(2)
