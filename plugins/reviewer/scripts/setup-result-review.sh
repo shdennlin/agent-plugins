@@ -198,12 +198,14 @@ RECORDS="$(node "$(dirname "${BASH_SOURCE[0]}")/read-rules.cjs" --paths --ensure
 [[ -n "$RECORDS" && "$RECORDS" != null ]] || die2 "cannot resolve the records folder"
 ROOT="$RECORDS/runs"
 mkdir -p "$ROOT"
-# The runs root must be a real directory inside the repository: pruning deletes under it, so a
-# symlinked runs/ (or a symlinked parent) pointing elsewhere is refused outright.
-REAL_TOP="$(cd "$TOP" && pwd -P)"
+# The runs root must be the real runs/ directory of the records folder: pruning deletes under it, so a
+# symlinked runs/ pointing elsewhere is refused outright. The records folder itself was checked by
+# read-rules.cjs and need not be inside this checkout: a linked worktree keeps its records in the main
+# checkout, and AGENTIC_REVIEWER_DIR may name any folder.
+REAL_RECORDS="$(cd "$RECORDS" 2>/dev/null && pwd -P)" || die2 "cannot enter the records folder $RECORDS"
 REAL_ROOT="$(cd "$ROOT" 2>/dev/null && pwd -P)" || die2 "cannot enter the runs directory $ROOT"
-[[ "$REAL_ROOT" == "$REAL_TOP/"* ]] || die2 "runs directory resolves outside the repository ($ROOT -> $REAL_ROOT)"
-[[ -L "$ROOT" ]] && die2 "runs directory resolves outside the repository: $ROOT is a symlink"
+[[ "$REAL_ROOT" == "$REAL_RECORDS/runs" ]] || die2 "runs directory resolves outside the records folder ($ROOT -> $REAL_ROOT)"
+[[ -L "$ROOT" ]] && die2 "runs directory resolves outside the records folder: $ROOT is a symlink"
 # Retention: keep the newest KEEP_RUNS run directories (by name = timestamp); files, symlinks and
 # anything not named like a run are never touched (find does not follow symlinks; -type d excludes them).
 KEEP_RUNS="${REVIEWER_KEEP_RUNS:-10}"

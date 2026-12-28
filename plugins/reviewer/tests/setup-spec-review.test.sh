@@ -7,6 +7,8 @@ SCRIPT="$HERE/../scripts/setup-spec-review.sh"
 command -v jq >/dev/null 2>&1 || { echo "skip: jq not installed"; exit 0; }
 fail() { echo "ASSERT FAIL: $*" >&2; exit 1; }
 [[ -f "$SCRIPT" ]] || fail "script not found: $SCRIPT"
+# A caller's own records folder must never be written to or pruned by this test.
+unset AGENTIC_REVIEWER_DIR
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 git -C "$TMP" init -q -b main; TMP="$(git -C "$TMP" rev-parse --show-toplevel)"
@@ -68,4 +70,12 @@ out7="$("$SCRIPT" --working-dir "$TMP/openspec/changes/add-x" . ./proposal.md)" 
 [[ "$(jq -r .file_count <<<"$out7")" == "4" ]] || fail ". and ./file dedupe against the directory (got $(jq -c .files <<<"$out7"))"
 out8="$("$SCRIPT" --working-dir "$TMP" "$TMP")" || fail "repo root run failed"
 [[ "$(jq -r .file_count <<<"$out8")" == "4" ]] || fail "the repository root is a valid spec path (got $(jq -c .files <<<"$out8"))"
-echo "ok: setup-spec-review (dir discovery, single file, dedupe, missing path, usage, portable root)"
+# 9. Records outside the checkout: a linked worktree keeps its records in the main checkout
+L="$(mktemp -d)"; L="$(cd "$L" && pwd -P)"; mkdir "$L/main"; git -C "$L/main" init -q -b main
+printf '# s\n' >"$L/main/spec.md"; git -C "$L/main" add -A; git -C "$L/main" -c user.email=t@t -c user.name=t commit -q -m s
+git -C "$L/main" worktree add -q -b feat "$L/wt"
+out9="$("$SCRIPT" --working-dir "$L/wt" spec.md 2>"$L/err.txt")" || fail "linked worktree: setup failed: $(cat "$L/err.txt")"
+[[ "$(jq -r .run_dir <<<"$out9")" == "$L/main/.agentic-reviewer/runs/"* ]] || fail "linked worktree: run dir in the main checkout (got $(jq -r .run_dir <<<"$out9"))"
+[[ "$(jq -r '.files|join(",")' <<<"$out9")" == "spec.md" ]] || fail "linked worktree: the worktree's spec is listed"
+rm -rf "$L"
+echo "ok: setup-spec-review (dir discovery, single file, dedupe, missing path, usage, portable root, linked worktree)"

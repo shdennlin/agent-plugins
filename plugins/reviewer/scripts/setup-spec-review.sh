@@ -69,8 +69,9 @@ FILE_COUNT="$(printf '%s\n' "$FILES" | grep -c . || true)"
 
 mkdir -p "$ROOT"
 REAL_ROOT="$(cd "$ROOT" 2>/dev/null && pwd -P)" || die2 "cannot enter the runs directory $ROOT"
-[[ "$REAL_ROOT" == "$REAL_TOP/"* ]] || die2 "runs directory resolves outside the repository ($ROOT -> $REAL_ROOT)"
-[[ -L "$ROOT" ]] && die2 "runs directory resolves outside the repository: $ROOT is a symlink"
+# checked against the records folder, not this checkout: a linked worktree keeps its records in the main checkout
+[[ "$REAL_ROOT" == "$REAL_RECORDS/runs" ]] || die2 "runs directory resolves outside the records folder ($ROOT -> $REAL_ROOT)"
+[[ -L "$ROOT" ]] && die2 "runs directory resolves outside the records folder: $ROOT is a symlink"
 # Retention: same rule as setup-result-review.sh — keep the newest KEEP_RUNS run directories.
 KEEP_RUNS="${REVIEWER_KEEP_RUNS:-10}"
 [[ "$KEEP_RUNS" =~ ^[0-9]+$ ]] || KEEP_RUNS=10

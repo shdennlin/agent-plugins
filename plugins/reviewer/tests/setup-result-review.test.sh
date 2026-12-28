@@ -12,6 +12,8 @@ command -v jq >/dev/null 2>&1 || { echo "skip: jq not installed"; exit 0; }
 
 fail() { echo "ASSERT FAIL: $*" >&2; exit 1; }
 [[ -f "$SCRIPT" ]] || fail "script not found: $SCRIPT"
+# A caller's own records folder must never be written to or pruned by this test.
+unset AGENTIC_REVIEWER_DIR
 
 # 0. Normalization oracle (no git repo needed).
 n=0
@@ -310,9 +312,30 @@ OUTSIDE="$(mktemp -d)"; mkdir "$OUTSIDE/20260101T000000Z-victim"; printf 'keep\n
 rm -rf "$RUNS"; ln -s "$OUTSIDE" "$RUNS"
 "$SCRIPT" --working-dir "$Q/super" --base develop >/dev/null 2>"$Q/err2.txt" || true
 [[ -f "$OUTSIDE/20260101T000000Z-victim/x" ]] || fail "prune followed a symlinked runs/ outside the repo"
-grep -q "runs directory resolves outside the repository" "$Q/err2.txt" || fail "symlinked runs/ is reported (got: $(cat "$Q/err2.txt"))"
+grep -q "runs directory resolves outside the records folder" "$Q/err2.txt" || fail "symlinked runs/ is reported (got: $(cat "$Q/err2.txt"))"
 rm -f "$RUNS"; rm -rf "$OUTSIDE"; mkdir -p "$RUNS"
 REVIEWER_KEEP_RUNS="abc" "$SCRIPT" --working-dir "$Q/super" --base develop >/dev/null 2>"$Q/err3.txt" || fail "non-integer REVIEWER_KEEP_RUNS must fall back, not fail ($(cat "$Q/err3.txt"))"
 rm -rf "$Q"
 
-echo "ok: setup-result-review strategy, manifest, hostile git config, merge-base working tree, run roots, gitignore, size_class, WORKTREE staged/unstaged, exit codes, submodules, $n normalize cases"
+# 11. Records outside the checkout under review. A linked worktree keeps its records in the main checkout, and
+#     AGENTIC_REVIEWER_DIR may name any folder: runs/ is checked against the records folder, not the checkout.
+L="$(mktemp -d)"; L="$(cd "$L" && pwd -P)"
+mkrepo "$L/main"
+printf 'a\n' >"$L/main/a.txt"; gc "$L/main" add -A; gc "$L/main" commit -q -m a; gc "$L/main" branch -q develop
+gc "$L/main" worktree add -q -b feat "$L/wt" develop
+printf 'b\n' >"$L/wt/a.txt"; gc "$L/wt" commit -q -am b
+outl="$("$SCRIPT" --working-dir "$L/wt" --base develop 2>"$L/err.txt")" || fail "linked worktree: setup failed: $(cat "$L/err.txt")"
+[[ "$(jq -r .run_dir <<<"$outl")" == "$L/main/.agentic-reviewer/runs/"* ]] || fail "linked worktree: run dir in the main checkout (got $(jq -r .run_dir <<<"$outl"))"
+[[ "$(jq -r '.files|join(",")' <<<"$outl")" == "a.txt" ]] || fail "linked worktree: the worktree's diff is reviewed"
+[[ ! -e "$L/wt/.agentic-reviewer" ]] || fail "linked worktree: no records folder in the worktree"
+outc="$(AGENTIC_REVIEWER_DIR="$L/elsewhere/records" "$SCRIPT" --working-dir "$L/wt" --base develop 2>"$L/err.txt")" || fail "custom records folder outside the checkout: setup failed: $(cat "$L/err.txt")"
+[[ "$(jq -r .run_dir <<<"$outc")" == "$L/elsewhere/records/runs/"* ]] || fail "custom records folder: run dir under it (got $(jq -r .run_dir <<<"$outc"))"
+# a symlinked runs/ is still refused there, and nothing behind it is pruned
+OUT2="$(mktemp -d)"; mkdir "$OUT2/20260101T000000Z-victim"
+rm -rf "$L/elsewhere/records/runs"; ln -s "$OUT2" "$L/elsewhere/records/runs"
+if AGENTIC_REVIEWER_DIR="$L/elsewhere/records" REVIEWER_KEEP_RUNS=0 "$SCRIPT" --working-dir "$L/wt" --base develop >/dev/null 2>"$L/err2.txt"; then fail "custom records folder: a symlinked runs/ must be refused"; fi
+grep -q "runs directory resolves outside the records folder" "$L/err2.txt" || fail "custom records folder: symlinked runs/ is reported (got: $(cat "$L/err2.txt"))"
+[[ -d "$OUT2/20260101T000000Z-victim" ]] || fail "custom records folder: prune followed a symlinked runs/"
+rm -rf "$L" "$OUT2"
+
+echo "ok: setup-result-review strategy, manifest, hostile git config, merge-base working tree, run roots, gitignore, size_class, WORKTREE staged/unstaged, exit codes, submodules, records outside the checkout, $n normalize cases"
