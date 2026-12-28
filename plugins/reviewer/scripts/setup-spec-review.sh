@@ -42,7 +42,8 @@ REAL_TOP="$(cd "$TOP" && pwd -P)"
 
 # The records folder (and so runs/) is decided by read-rules.cjs alone; --ensure creates it with its marker README.
 # It is resolved before the scan so its README is never taken for a spec file.
-RECORDS="$(node "$(dirname "${BASH_SOURCE[0]}")/read-rules.cjs" --paths --ensure --root "$TOP" | jq -r .records_dir)" || die2 "cannot resolve the records folder"
+PATHS_JSON="$(node "$(dirname "${BASH_SOURCE[0]}")/read-rules.cjs" --paths --ensure --root "$TOP")" || die2 "cannot resolve the records folder"
+RECORDS="$(jq -r .records_dir <<<"$PATHS_JSON")"; RECORDS_KIND="$(jq -r .records_kind <<<"$PATHS_JSON")"; RECORDS_ROOT="$(jq -r .records_root <<<"$PATHS_JSON")"
 [[ -n "$RECORDS" && "$RECORDS" != null ]] || die2 "cannot resolve the records folder"
 REAL_RECORDS="$(cd "$RECORDS" && pwd -P)"
 ROOT="$RECORDS/runs"
@@ -69,8 +70,13 @@ FILE_COUNT="$(printf '%s\n' "$FILES" | grep -c . || true)"
 
 mkdir -p "$ROOT"
 REAL_ROOT="$(cd "$ROOT" 2>/dev/null && pwd -P)" || die2 "cannot enter the runs directory $ROOT"
-# checked against the records folder, not this checkout: a linked worktree keeps its records in the main checkout
+# Same rule as setup-result-review.sh: inside the checkout that owns the records (the main checkout for a
+# linked worktree) unless AGENTIC_REVIEWER_DIR named the folder, and always the records folder's real runs/.
 [[ "$REAL_ROOT" == "$REAL_RECORDS/runs" ]] || die2 "runs directory resolves outside the records folder ($ROOT -> $REAL_ROOT)"
+if [[ "$RECORDS_KIND" != "custom" ]]; then
+  REAL_OWNER="$(cd "$RECORDS_ROOT" 2>/dev/null && pwd -P)" || die2 "cannot enter the records root $RECORDS_ROOT"
+  [[ "$REAL_ROOT" == "$REAL_OWNER/"* ]] || die2 "runs directory resolves outside the repository ($ROOT -> $REAL_ROOT)"
+fi
 [[ -L "$ROOT" ]] && die2 "runs directory resolves outside the records folder: $ROOT is a symlink"
 # Retention: same rule as setup-result-review.sh — keep the newest KEEP_RUNS run directories.
 KEEP_RUNS="${REVIEWER_KEEP_RUNS:-10}"

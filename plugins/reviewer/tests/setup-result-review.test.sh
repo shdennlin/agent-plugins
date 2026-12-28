@@ -336,6 +336,15 @@ rm -rf "$L/elsewhere/records/runs"; ln -s "$OUT2" "$L/elsewhere/records/runs"
 if AGENTIC_REVIEWER_DIR="$L/elsewhere/records" REVIEWER_KEEP_RUNS=0 "$SCRIPT" --working-dir "$L/wt" --base develop >/dev/null 2>"$L/err2.txt"; then fail "custom records folder: a symlinked runs/ must be refused"; fi
 grep -q "runs directory resolves outside the records folder" "$L/err2.txt" || fail "custom records folder: symlinked runs/ is reported (got: $(cat "$L/err2.txt"))"
 [[ -d "$OUT2/20260101T000000Z-victim" ]] || fail "custom records folder: prune followed a symlinked runs/"
-rm -rf "$L" "$OUT2"
+# a legacy records folder (openspec/reviews holding records) that is a symlink out of the repo: refused, never pruned
+G="$L/legacy"; mkrepo "$G"; printf 'a\n' >"$G/a.txt"; gc "$G" add -A; gc "$G" commit -q -m a; gc "$G" branch -q develop
+gc "$G" switch -q -c feat; printf 'b\n' >"$G/a.txt"; gc "$G" commit -q -am b
+OUT3="$(mktemp -d)"; printf '{}\n' >"$OUT3/history.jsonl"; mkdir -p "$OUT3/runs/20260101T000000Z-victim"
+mkdir "$G/openspec"; ln -s "$OUT3" "$G/openspec/reviews"
+if REVIEWER_KEEP_RUNS=0 "$SCRIPT" --working-dir "$G" --base develop >/dev/null 2>"$L/err3.txt"; then fail "symlinked legacy records folder must be refused"; fi
+grep -q "runs directory resolves outside the repository" "$L/err3.txt" || fail "symlinked legacy records folder is reported (got: $(cat "$L/err3.txt"))"
+[[ -d "$OUT3/runs/20260101T000000Z-victim" ]] || fail "prune followed a symlinked legacy records folder"
+[[ "$(find "$OUT3/runs" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" == "1" ]] || fail "nothing is written behind a symlinked legacy records folder"
+rm -rf "$L" "$OUT2" "$OUT3"
 
 echo "ok: setup-result-review strategy, manifest, hostile git config, merge-base working tree, run roots, gitignore, size_class, WORKTREE staged/unstaged, exit codes, submodules, records outside the checkout, $n normalize cases"

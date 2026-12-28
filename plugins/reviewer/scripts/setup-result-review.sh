@@ -194,17 +194,23 @@ SIZE="small"
 if (( FILE_COUNT >= 20 || LINE_COUNT >= 500 )); then SIZE="large"; fi
 
 # The records folder (and so runs/) is decided by read-rules.cjs alone; --ensure creates it with its marker README.
-RECORDS="$(node "$(dirname "${BASH_SOURCE[0]}")/read-rules.cjs" --paths --ensure --root "$TOP" | jq -r .records_dir)" || die2 "cannot resolve the records folder"
+PATHS_JSON="$(node "$(dirname "${BASH_SOURCE[0]}")/read-rules.cjs" --paths --ensure --root "$TOP")" || die2 "cannot resolve the records folder"
+RECORDS="$(jq -r .records_dir <<<"$PATHS_JSON")"; RECORDS_KIND="$(jq -r .records_kind <<<"$PATHS_JSON")"; RECORDS_ROOT="$(jq -r .records_root <<<"$PATHS_JSON")"
 [[ -n "$RECORDS" && "$RECORDS" != null ]] || die2 "cannot resolve the records folder"
 ROOT="$RECORDS/runs"
 mkdir -p "$ROOT"
-# The runs root must be the real runs/ directory of the records folder: pruning deletes under it, so a
-# symlinked runs/ pointing elsewhere is refused outright. The records folder itself was checked by
-# read-rules.cjs and need not be inside this checkout: a linked worktree keeps its records in the main
-# checkout, and AGENTIC_REVIEWER_DIR may name any folder.
+# Pruning deletes under the runs root, so it must be a real directory in the right place:
+#   - the real runs/ directory of the records folder (a symlinked runs/ is refused outright);
+#   - inside the checkout that owns the records (records_root: the main checkout for a linked worktree),
+#     so a symlinked records folder or parent pointing elsewhere is refused too. Only a folder the user
+#     named with AGENTIC_REVIEWER_DIR (kind "custom") may be anywhere.
 REAL_RECORDS="$(cd "$RECORDS" 2>/dev/null && pwd -P)" || die2 "cannot enter the records folder $RECORDS"
 REAL_ROOT="$(cd "$ROOT" 2>/dev/null && pwd -P)" || die2 "cannot enter the runs directory $ROOT"
 [[ "$REAL_ROOT" == "$REAL_RECORDS/runs" ]] || die2 "runs directory resolves outside the records folder ($ROOT -> $REAL_ROOT)"
+if [[ "$RECORDS_KIND" != "custom" ]]; then
+  REAL_OWNER="$(cd "$RECORDS_ROOT" 2>/dev/null && pwd -P)" || die2 "cannot enter the records root $RECORDS_ROOT"
+  [[ "$REAL_ROOT" == "$REAL_OWNER/"* ]] || die2 "runs directory resolves outside the repository ($ROOT -> $REAL_ROOT)"
+fi
 [[ -L "$ROOT" ]] && die2 "runs directory resolves outside the records folder: $ROOT is a symlink"
 # Retention: keep the newest KEEP_RUNS run directories (by name = timestamp); files, symlinks and
 # anything not named like a run are never touched (find does not follow symlinks; -type d excludes them).

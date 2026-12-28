@@ -77,5 +77,12 @@ git -C "$L/main" worktree add -q -b feat "$L/wt"
 out9="$("$SCRIPT" --working-dir "$L/wt" spec.md 2>"$L/err.txt")" || fail "linked worktree: setup failed: $(cat "$L/err.txt")"
 [[ "$(jq -r .run_dir <<<"$out9")" == "$L/main/.agentic-reviewer/runs/"* ]] || fail "linked worktree: run dir in the main checkout (got $(jq -r .run_dir <<<"$out9"))"
 [[ "$(jq -r '.files|join(",")' <<<"$out9")" == "spec.md" ]] || fail "linked worktree: the worktree's spec is listed"
-rm -rf "$L"
+# 10. a legacy records folder that is a symlink out of the repo: refused, never pruned
+G="$L/legacy"; mkdir "$G"; git -C "$G" init -q -b main; printf '# s\n' >"$G/spec.md"
+OUT3="$(mktemp -d)"; printf '{}\n' >"$OUT3/history.jsonl"; mkdir -p "$OUT3/runs/20260101T000000Z-victim"
+mkdir "$G/openspec"; ln -s "$OUT3" "$G/openspec/reviews"
+if REVIEWER_KEEP_RUNS=0 "$SCRIPT" --working-dir "$G" spec.md >/dev/null 2>"$L/err3.txt"; then fail "symlinked legacy records folder must be refused"; fi
+grep -q "runs directory resolves outside the repository" "$L/err3.txt" || fail "symlinked legacy records folder is reported (got: $(cat "$L/err3.txt"))"
+[[ -d "$OUT3/runs/20260101T000000Z-victim" ]] || fail "prune followed a symlinked legacy records folder"
+rm -rf "$L" "$OUT3"
 echo "ok: setup-spec-review (dir discovery, single file, dedupe, missing path, usage, portable root, linked worktree)"
