@@ -347,4 +347,29 @@ grep -q "runs directory resolves outside the repository" "$L/err3.txt" || fail "
 [[ "$(find "$OUT3/runs" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" == "1" ]] || fail "nothing is written behind a symlinked legacy records folder"
 rm -rf "$L" "$OUT2" "$OUT3"
 
-echo "ok: setup-result-review strategy, manifest, hostile git config, merge-base working tree, run roots, gitignore, size_class, WORKTREE staged/unstaged, exit codes, submodules, records outside the checkout, $n normalize cases"
+# 12. A sub-repo whose local base branch is stale: the newer of <base> and origin/<base> is the diff base, so commits
+#     already merged on origin are not reviewed again. A local base ahead of origin (a merge not pushed yet) stays.
+N="$(mktemp -d)"; N="$(cd "$N" && pwd -P)"
+mkrepo "$N/lib"; printf 'f\n' >"$N/lib/f.txt"; gc "$N/lib" add -A; gc "$N/lib" commit -q -m base; gc "$N/lib" branch -q develop
+mkrepo "$N/super" develop; gc "$N/super" submodule add -q "$N/lib" lib
+gc "$N/super/lib" checkout -q -b develop "$(git -C "$N/lib" rev-parse develop)"     # local develop in the clone, at base
+gc "$N/super" add -A; gc "$N/super" commit -q -m "base with lib"; gc "$N/super" branch -f develop
+# upstream: develop gains an unrelated merged commit, then the feature branch starts from it
+gc "$N/lib" switch -q develop; printf 'm\n' >"$N/lib/merged.txt"; gc "$N/lib" add -A; gc "$N/lib" commit -q -m "merged by someone else"
+gc "$N/lib" switch -q -c feat; printf 'f\nmine\n' >"$N/lib/f.txt"; gc "$N/lib" commit -q -am feat
+gc "$N/super" switch -q -c feat
+gc "$N/super/lib" fetch -q origin; gc "$N/super/lib" checkout -q "$(git -C "$N/lib" rev-parse feat)"   # local develop is now 1 behind origin/develop
+gc "$N/super" add -A; gc "$N/super" commit -q -m "bump lib"
+outn="$("$SCRIPT" --working-dir "$N/super" --base develop 2>"$N/err.txt")" || fail "stale local base: setup failed: $(cat "$N/err.txt")"; runn="$(jq -r .run_dir <<<"$outn")"
+[[ "$(jq -r '.files|join(",")' <<<"$outn")" == "lib/f.txt" ]] || fail "stale local base: only this change's file is listed (got $(jq -r '.files|join(",")' <<<"$outn"))"
+[[ "$(jq -r '.submodules[0].base' "$runn/manifest.json")" == "$(git -C "$N/lib" rev-parse develop)" ]] || fail "stale local base: the base is origin's develop"
+[[ "$(jq -r '.submodules[0].strategy' "$runn/manifest.json")" == "merge-base(develop,HEAD)" ]] || fail "stale local base: strategy label unchanged"
+[[ "$(jq -r '.notes[]|select(.path=="lib")|.note' "$runn/manifest.json")" == "local develop is behind origin/develop; compared against origin/develop" ]] || fail "stale local base: noted in the manifest (got $(jq -c .notes "$runn/manifest.json"))"
+# the other way round: local develop holds a merge origin does not have yet
+gc "$N/super/lib" branch -f develop "$(git -C "$N/lib" rev-parse develop)"; gc "$N/super/lib" update-ref refs/remotes/origin/develop "$(git -C "$N/lib" rev-parse main)"
+outn2="$("$SCRIPT" --working-dir "$N/super" --base develop 2>"$N/err2.txt")" || fail "local base ahead: setup failed: $(cat "$N/err2.txt")"; runn2="$(jq -r .run_dir <<<"$outn2")"
+[[ "$(jq -r '.files|join(",")' <<<"$outn2")" == "lib/f.txt" ]] || fail "local base ahead: the local base is used (got $(jq -r '.files|join(",")' <<<"$outn2"))"
+[[ "$(jq -c '.notes' "$runn2/manifest.json")" == "[]" ]] || fail "local base ahead: no note (got $(jq -c .notes "$runn2/manifest.json"))"
+rm -rf "$N"
+
+echo "ok: setup-result-review strategy, manifest, hostile git config, merge-base working tree, run roots, gitignore, size_class, WORKTREE staged/unstaged, exit codes, submodules, records outside the checkout, stale sub-repo base, $n normalize cases"

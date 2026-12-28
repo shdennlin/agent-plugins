@@ -129,7 +129,8 @@ DEL="$({ grep -oE '[0-9]+ deletion' <<<"$STAT" || true; } | awk '{s+=$1} END{pri
 # "<sub>/" and patch headers written by git (--src-prefix/--dst-prefix), so merge-findings.cjs reads
 # them unchanged. One level only. Range, always two-dot to the sub's working tree:
 #   empty-tree       the path was not a submodule at the diff base (added, or a directory converted)
-#   merge-base(b,H)  the sub has the base branch (locally or as origin/<b>) and the merge base is not
+#   merge-base(b,H)  the sub has the base branch (locally or as origin/<b>; origin's when the local one is
+#                    behind it, with a note in the manifest) and the merge base is not
 #                    the sub's HEAD itself (a pointer bumped to the tip of its base branch would
 #                    otherwise diff to nothing)
 #   recorded-pointer otherwise: the pointer the superproject recorded at the diff base (HEAD under
@@ -164,8 +165,18 @@ while IFS= read -r p; do
   else
     sub_base="$old_ptr"; sub_strategy="recorded-pointer"
     if [[ "$old_ptr" != "$new_ptr" && -n "$BASE_REF" ]]; then
+      # The base branch in the sub: local <b>, else origin/<b>. When both exist and the local one is strictly
+      # behind origin's (nobody pulled it in this clone), origin's is the base: a stale local branch would put
+      # commits that are already merged into the review. A local branch ahead of or diverged from origin stays.
       sub_ref=""
-      if gs rev-parse --verify -q "$BASE_NAME" >/dev/null 2>&1; then sub_ref="$BASE_NAME"
+      if gs rev-parse --verify -q "$BASE_NAME" >/dev/null 2>&1; then
+        sub_ref="$BASE_NAME"
+        if gs rev-parse --verify -q "origin/$BASE_NAME" >/dev/null 2>&1 \
+           && [[ "$(gs rev-parse "$BASE_NAME")" != "$(gs rev-parse "origin/$BASE_NAME")" ]] \
+           && gs merge-base --is-ancestor "$BASE_NAME" "origin/$BASE_NAME" 2>/dev/null; then
+          sub_ref="origin/$BASE_NAME"
+          note_sub "$p" "local $BASE_NAME is behind origin/$BASE_NAME; compared against origin/$BASE_NAME"
+        fi
       elif gs rev-parse --verify -q "origin/$BASE_NAME" >/dev/null 2>&1; then sub_ref="origin/$BASE_NAME"; fi
       if [[ -n "$sub_ref" ]]; then
         mb="$(gs merge-base "$sub_ref" HEAD 2>/dev/null || true)"
