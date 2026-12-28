@@ -36,10 +36,13 @@ function instructionCommits(root, rulesTarget, from) {
   const rulesTop = fs.existsSync(rulesDir) ? gitTop(rulesDir) : null
   if (rulesTop && rulesTop !== gitTop(root)) runs.push({ dir: rulesTop, specs: [path.relative(rulesTop, rulesTarget)] })
   else runs[0].specs.splice(3, 0, path.relative(root, rulesTarget))
+  // git cannot read a date before 1970: it keeps the month, day and time and reads them as this year's, so the window
+  // would open on a recent day and commits would go missing. No commit is that old, so such a window has no lower bound.
+  const since = Date.parse(from) > 0 ? [`--since=${from}`] : []
   const out = []
   for (const { dir, specs } of runs) {
     let text
-    try { text = execFileSync('git', GIT(dir, 'log', `--since=${from}`, '--format=%x00%H%x09%cI%x09%s', '--name-only', '--', ...specs), { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) } catch { continue }
+    try { text = execFileSync('git', GIT(dir, 'log', ...since, '--format=%x00%H%x09%cI%x09%s', '--name-only', '--', ...specs), { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) } catch { continue }
     for (const block of text.split('\0').filter((b) => b.trim())) {
       const [head, ...files] = block.split('\n').filter(Boolean)
       const [sha, date, subject] = head.split('\t')

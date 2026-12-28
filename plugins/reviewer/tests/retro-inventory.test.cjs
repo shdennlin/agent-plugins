@@ -130,6 +130,18 @@ test('instruction_commits lists CLAUDE.md and rules-target commits, not settings
   assert.deepEqual(o.instruction_commits.map((c) => c.subject).sort(), ['claude md', 'rules'])
   assert.ok(o.instruction_commits.every((c) => /^[0-9a-f]{40}$/.test(c.sha) && c.date && c.path))
 })
+test('instruction_commits: a window that opens before 1970 still lists every commit, whatever today is', () => {
+  // git cannot read a date before 1970: it keeps the month, day and time and reads them as this year's, local time.
+  // Today's month and day at 23:59:59 therefore becomes a moment later than the commit below.
+  const root = project()
+  write(root, 'CLAUDE.md', 'a'); git(root, 'add', '-A'); git(root, 'commit', '-q', '-m', 'claude md')
+  const d = new Date(), pad = (n) => String(n).padStart(2, '0')
+  const from = `1926-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T23:59:59.000Z`
+  const { instructionCommits } = require('../scripts/retro-inventory.cjs')
+  assert.deepEqual(instructionCommits(root, path.join(root, '.claude/reviewer/rules.yaml'), from).map((c) => c.subject), ['claude md'])
+  // a window that opens after the commit still leaves it out
+  assert.deepEqual(instructionCommits(root, path.join(root, '.claude/reviewer/rules.yaml'), new Date(Date.now() + 86400000).toISOString()), [])
+})
 test('empty window -> every plan entry include:false', () => {
   const root = project(); const o = inv(root, home(root))
   assert.deepEqual(o.plan.map((p) => p.facet), ['instructions', 'reviewer', 'friction', 'entry-points', 'last-retro'])
