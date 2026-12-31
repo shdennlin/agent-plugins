@@ -267,6 +267,7 @@ ROOT="$(git rev-parse --show-toplevel)"
 unset EXPLAIN_DIGEST_DIR
 run 'feat/auth'
 [[ "$(field .output_dir)" == "$ROOT/.digest/explain" ]] || fail "default output_dir: $(field .output_dir)"
+[[ "$(field .output_label)" == ".digest/explain" ]] || fail "the shown directory is repo-relative: $(field .output_label)"
 [[ -d "$ROOT/.digest/explain" ]] || fail "the default output directory must be created"
 [[ "$(cat "$ROOT/.digest/.gitignore")" == "*" ]] || fail ".digest/.gitignore must ignore everything in .digest"
 [[ -z "$(git status --porcelain --untracked-files=all -- .digest)" ]] || fail "git must not see .digest/"
@@ -281,6 +282,7 @@ EXPLAIN_DIGEST_DIR=notes/explain run 'feat/auth'
 [[ "$(field .output_dir)" == "$ROOT/notes/explain" && -d "$ROOT/notes/explain" ]] \
   || fail "relative EXPLAIN_DIGEST_DIR must resolve from the project root: $(field .output_dir)"
 EXPLAIN_DIGEST_DIR="$TMP/shared/" run 'feat/auth'
+[[ "$(field .output_label)" == "$TMP/shared" ]] || fail "a directory outside the project is shown in full: $(field .output_label)"
 [[ "$(field .output_dir)" == "$TMP/shared" ]] || fail "absolute EXPLAIN_DIGEST_DIR is used as is: $(field .output_dir)"
 EXPLAIN_DIGEST_DIR="$TMP/shared" run '-o ./docs/kept feat/auth'
 [[ "$(field .output_dir)" == "$ROOT/docs/kept" && -d "$ROOT/docs/kept" ]] \

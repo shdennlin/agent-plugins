@@ -325,6 +325,13 @@ if [ "$print" = false ] && [ "$teach" = false ]; then
   mkdir -p "$output_dir" || die "cannot create output directory $output_dir"
 fi
 
+# What the reply shows: the directory from the project root, or the full path when it lies outside.
+output_label="$output_dir"
+case "$output_dir" in
+  "$root")   output_label="." ;;
+  "$root"/*) output_label="${output_dir#"$root"/}" ;;
+esac
+
 # ---------------------------------------------------------------------------
 # Output
 # ---------------------------------------------------------------------------
@@ -348,6 +355,7 @@ jq -n \
   --arg slug "$slug" \
   --arg resolved_line "$resolved_line" \
   --arg output_dir "$output_dir" \
+  --arg output_label "$output_label" \
   --arg branch "$branch" \
   --arg base "$base" \
   --argjson on_base "$on_base" \
@@ -355,4 +363,5 @@ jq -n \
   --argjson gh_ok "$gh_ok" \
   '{help: false, audience: $audience, teach: $teach, print: $print, forced: $forced,
     target: $target, kind: $kind, slug: $slug, resolved_line: $resolved_line, output_dir: $output_dir,
+    output_label: $output_label,
     branch: $branch, base: $base, on_base: $on_base, diff_empty: $diff_empty, gh_ok: $gh_ok}'
