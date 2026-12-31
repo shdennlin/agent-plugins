@@ -35,7 +35,7 @@ DIGEST_EXPLAIN_ARGS_9f3a
 **If the script exits non-zero**, show its stderr verbatim and stop.
 **If `--help` or `-h` was in the arguments**, the script prints the help text and exits 0. Show it verbatim and stop.
 
-The JSON has: `audience`, `teach`, `print`, `forced`, `target`, `kind` (`file | pr | branch | symbol | question | empty`), `slug`, `resolved_line`, `output_dir` (absolute and already created; empty for `--print` and `--teach`), `branch`, `base`, `on_base`, `diff_empty`, `gh_ok`.
+The JSON has: `audience`, `teach`, `print`, `forced`, `target`, `kind` (`file | pr | branch | symbol | question | empty`), `slug`, `resolved_line`, `output_dir` (absolute and already created; empty for `--print` and `--teach`), `output_label` (the same directory from the project root, for showing to the user), `branch`, `base`, `on_base`, `diff_empty`, `gh_ok`.
 
 ## Instructions
 
@@ -64,13 +64,13 @@ Print `resolved_line` as the first line of your reply, unchanged. (For `empty`, 
 
 #### Conversation mode (inline — do NOT dispatch)
 
-The context lives in this conversation; a subagent cannot see it. Do everything inline. If `print` is true, answer directly in the chat (a short conclusion, then the key evidence with `file:line` anchors) and stop; otherwise:
+The context lives in this conversation; a subagent cannot see it. Do everything inline. If `print` is true, answer directly in the chat (a short conclusion, then the key evidence with repo-relative `file:line` anchors, a before/after as a small table or two code blocks for a change or bug, and for a bug the story through to its fix) and stop; otherwise:
 
 1. Read the visual spec at `${CLAUDE_PLUGIN_ROOT}/templates/html-explainer.md` and the reference stylesheet `${CLAUDE_PLUGIN_ROOT}/templates/html-explainer-style.css`.
-2. Write the HTML explainer from the conversation's findings, to the spec in the template: its must-hold rules, what the page must say, and the avoid list; the form is yours. Copy the reference stylesheet into the page's `<style>` unchanged. For ready-made parts (Expand all, diff and code excerpts, file tree, callouts, diagrams), read only the files you will use in `${CLAUDE_PLUGIN_ROOT}/templates/components/`, as the template's component list says; copy their CSS and script unchanged and change only their text. Write in English unless the user asked for another language. Pick what makes the finding obvious, for example a call-chain or data-flow diagram for flow or bug findings, a symptom → proximate cause → root cause why-chain for bugs, an evolution timeline for design rationale, a component map for module overviews, with the evidence (commands run, code excerpts, key commits) in collapsed `<details>`. Calibrate to the audience.
+2. Write the HTML explainer from the conversation's findings, to the spec in the template: its must-hold rules, what the page must say, and the avoid list; the form is yours. Copy the reference stylesheet into the page's `<style>` unchanged. For ready-made parts (Expand all, diff and code excerpts, file tree, callouts, diagrams), read only the files you will use in `${CLAUDE_PLUGIN_ROOT}/templates/components/`, as the template's component list says; copy their CSS and script unchanged and change only their text. Write in English unless the user asked for another language. Pick what makes the finding obvious, for example a call-chain or data-flow diagram for flow or bug findings, a symptom → proximate cause → root cause why-chain for bugs, an evolution timeline for design rationale, a component map for module overviews, a before/after in any form for a change, a bug or a concept, with the evidence (commands run, code excerpts, key commits) in collapsed `<details>`. Calibrate to the audience.
 3. Write to `<output_dir>/explain-<topic-slug>-<YYYY-MM-DD>.html`, where `<topic-slug>` is the first ~5 significant words of the finding, kebab-cased with `/` and spaces turned into `-` (the script gives no slug for an empty target).
 4. Check the file: run `"${CLAUDE_PLUGIN_ROOT}/scripts/check-explainer.sh" <file> --kind state` and fix every violation it reports, at most two rounds. If a Chrome is installed, also run `"${CLAUDE_PLUGIN_ROOT}/scripts/check-render.sh" <file>` and fix any overflow it reports (exit 4 means no browser: say the render was not checked). If violations remain, add one line naming them to the reply. Warnings never fail the page: act on the ones that help the reader and add one line naming the warnings you left.
-5. Print a one-paragraph conclusion plus `📄 Explainer written to: <path>`, and the one line about remaining violations if there is one. Nothing else.
+5. Print a one-paragraph conclusion plus `📄 Explainer written to: <output_label>/<file name>`, and the one line about remaining violations if there is one. Nothing else.
 
 #### Investigation mode and Change mode (dispatch)
 
@@ -102,6 +102,7 @@ Task tool:
     Render checker path: <absolute path to scripts/check-render.sh — optional, include when Output mode is html>
     Output slug: <slug; for current-branch use the branch name sanitized>
     Output directory: <output_dir from the JSON — include when Output mode is html>
+    Display directory: <output_label from the JSON — include when Output mode is html>
 ```
 
 **Fork:**
@@ -123,6 +124,7 @@ Task tool:
     Render checker path: <absolute path to scripts/check-render.sh — optional, include when Output mode is html>
     Output slug: <slug; for current-branch use the branch name sanitized>
     Output directory: <output_dir from the JSON — include when Output mode is html>
+    Display directory: <output_label from the JSON — include when Output mode is html>
 ```
 
 5. Report the agent's output back to the user verbatim: for `print` the answer itself (the card for a change target), for `html` the one-paragraph conclusion plus the written file path.

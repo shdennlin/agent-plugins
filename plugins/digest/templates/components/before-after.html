@@ -1,0 +1,51 @@
+<!-- component: before-after
+     use when: the reader has to see a difference: a feature or fix (old and new behavior), a bug (broken and resolved),
+           or a concept (without it and with it).
+     copy: the <style> rules into the page's <style>; one <figure class="ba"> per point. The frame takes any content: an
+           inline SVG diagram, a code excerpt, a table, sample output, a file tree, or a sentence. Put a wide SVG or a
+           table in <div class="scroll">. A figure may be repeated, one per point, each making a different one.
+     compare fairly: both sides show the same scenario in the same form, and only what differs carries a color
+           (var(--bad) before, var(--ok) after). The <figcaption> says in one sentence what to notice.
+     not built yet: when the After side is a fix nobody has written, its label reads "After (proposed)".
+     do not: give a side its own background or border; the parts inside may have one, and that is a card in a card.
+     without JS: works as is; there is no script. The sides stack when the window is narrow. -->
+<style>
+.ba { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: .5rem 1.75rem; }
+.ba > div { min-width: 0; }
+.ba > figcaption { grid-column: 1 / -1; font-size: .9rem; }
+.ba .ba-label { margin: 0 0 .5rem; padding-bottom: .3rem; border-bottom: 2px solid var(--line); font-weight: 700; }
+.ba .ba-before .ba-label { color: var(--bad); }
+.ba .ba-after .ba-label { color: var(--ok); }
+.ba svg { display: block; width: 100%; height: auto; min-width: 19rem; }
+</style>
+
+<figure class="ba">
+  <div class="ba-before"><p class="ba-label">Before</p>
+    <div class="scroll"><svg viewBox="0 0 340 130" role="img" aria-label="Before: requests A and B both refresh the token">
+      <rect class="box" x="5" y="10" width="90" height="36" rx="6"/><text x="50" y="33" text-anchor="middle">Request A</text>
+      <rect class="box" x="5" y="84" width="90" height="36" rx="6"/><text x="50" y="107" text-anchor="middle">Request B</text>
+      <rect class="box" x="225" y="47" width="110" height="36" rx="6"/><text x="280" y="70" text-anchor="middle">Refresh token</text>
+      <path d="M95 28 L216 58" fill="none" stroke="var(--bad)" stroke-width="2"/><path d="M225 60 L214 62 L216 53 Z" fill="var(--bad)"/>
+      <path d="M95 102 L216 72" fill="none" stroke="var(--bad)" stroke-width="2"/><path d="M225 70 L216 77 L214 68 Z" fill="var(--bad)"/>
+    </svg></div>
+    <pre><code>token = read()
+<span class="tk-kw">if</span> expired(token): refresh()</code></pre>
+  </div>
+  <div class="ba-after"><p class="ba-label">After</p>
+    <div class="scroll"><svg viewBox="0 0 340 130" role="img" aria-label="After: request A refreshes, request B waits for the lock">
+      <rect class="box" x="5" y="10" width="90" height="36" rx="6"/><text x="50" y="33" text-anchor="middle">Request A</text>
+      <rect class="box" x="5" y="84" width="90" height="36" rx="6"/><text x="50" y="107" text-anchor="middle">Request B</text>
+      <rect class="box" x="225" y="10" width="110" height="36" rx="6"/><text x="280" y="33" text-anchor="middle">Refresh token</text>
+      <path d="M95 28 L216 28" fill="none" stroke="var(--ok)" stroke-width="2"/><path d="M225 28 L215 33 L215 23 Z" fill="var(--ok)"/>
+      <path d="M50 84 L50 55" fill="none" stroke="var(--ok)" stroke-width="2"/><path d="M50 46 L55 56 L45 56 Z" fill="var(--ok)"/>
+      <text x="62" y="70">waits for A</text>
+    </svg></div>
+    <pre><code><span class="tk-kw">with</span> lock:
+    token = read()
+    <span class="tk-kw">if</span> expired(token): refresh()</code></pre>
+  </div>
+  <figcaption>Two requests with one expired token: they used to refresh it twice, now the second waits and reads the new one.</figcaption>
+</figure>
+
+<script>
+</script>

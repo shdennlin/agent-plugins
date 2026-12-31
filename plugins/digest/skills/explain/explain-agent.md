@@ -16,6 +16,7 @@ You will receive:
 - The reference stylesheet and the component files sit next to the template: `html-explainer-style.css` and `components/` (in Codex, `../../templates/html-explainer-style.css` and `../../templates/components/`)
 - **Output slug**: filename slug for the output
 - **Output directory** (`html` output only): absolute directory for the file, already created
+- **Display directory** (`html` output only): how the reply names that directory (the script's `output_label`)
 
 ## Audience Calibration
 
@@ -78,6 +79,13 @@ cd "$PROJECT_ROOT" && git show --no-patch --format=full <hash>        # read the
 - You are looking for **stated motivations**: "because X was racing", "to avoid Y", linked issues. Collect short hashes as evidence.
 - If the history is silent about *why*, say so explicitly — do not invent rationale.
 
+### What every answer shows
+
+- **Always show, without being asked** (page and `print` alike; the template has the detail):
+  - **The difference, as a before/after**: for a change or a bug always, for a concept when "without it / with it" makes the point. Any form that shows it fastest: diagram, code, table, sample output, or a mix
+  - **A bug from start to finish**: origin (the commit or assumption that let it in) → trigger → symptom → root cause → fix → how to verify. Label a fix nobody has written as proposed, and grade it `inferred`; say so when the history does not show the origin
+  - **Repo-relative paths** (`src/auth/session.ts:42`), or the file name alone once the path is known; never the full path on this machine
+
 ### Step 4: Build the HTML Explainer
 
 **First**: Read the visual spec at the **HTML template path** and write the page to it: its must-hold rules, what the page must say, and the avoid list; the form is yours. Copy the reference stylesheet `html-explainer-style.css`, which sits next to the template, into the page's `<style>` unchanged, then add only what the page needs. The template lists ready-made parts in the `components/` folder next to it; read only the files you will use, copy their CSS and script unchanged, and change only their text. For a change target, show the key lines in the `code-diff` component, copied verbatim from the diff. If it cannot be read, still honor the hard constraints: zero external requests, inline SVG only (no Mermaid), default-collapsed `<details>` with an Expand all button, `prefers-color-scheme` dark/light.
@@ -90,7 +98,7 @@ cd "$PROJECT_ROOT" && git show --no-patch --format=full <hash>        # read the
 | Evolution timeline (formative commits/PRs with one-phrase motivations) | design-rationale questions |
 | Why-chain (symptom → proximate cause → root cause, anchored to `file:line`) | bug questions |
 | Component map (modules and boundaries, at most 12 nodes) | module overviews, onboarding |
-| Before / after | changes |
+| Before/after (any form: diagram, code, table, output) | changes and bugs always; concepts when it makes the point |
 | Evidence in collapsed `<details>` (commands run, key commits by short hash, code excerpts) | always |
 
 Calibrate all prose to the **Audience**; write in English unless the user asked for another language, and grade each important claim `measured`, `read` or `inferred` as the template says. Write the file to `<Output directory>/explain-<slug>-<YYYY-MM-DD>.html` using the Write tool.
@@ -109,7 +117,7 @@ Then, if a render checker path was given, run `<render checker> <file.html>`: it
 
 Output exactly:
 1. A one-paragraph conclusion (the answer, audience-calibrated)
-2. `📄 Explainer written to: <path>`
+2. `📄 Explainer written to: <Display directory>/<file name>`
 
 Nothing else — the depth lives in the HTML.
 
@@ -119,13 +127,13 @@ Steps 1–5 above are for state targets. For a change target:
 
 - **Gather the change**: for `pr`, `gh pr view <N> --json title,body,files,commits,baseRefName` and `gh pr diff <N>` (`<N>` is the PR number without the `#`: in a shell, `#42` starts a comment and gh would silently show the current branch's PR); for `branch` and `current-branch`, `git log <Base>..<target>` and `git diff <Base>...<target>` (the target is `HEAD` for `current-branch`). If `gh` fails at runtime for a `pr`, stop and say: `gh is unavailable or not logged in, so PR #<n> cannot be read. Pass the branch name instead: /digest:explain <branch>`.
 - **Classify**: the primary change type (feat, fix, refactor, docs, perf, test, chore, breaking) and a risk level (low, medium, high, critical) with the reason in one line.
-- **`print` output** (change targets): write nothing to disk. Return only the audience-calibrated card in rich markdown: What, Why, Impact, Key changes, Breaking changes, change type and risk, a file breakdown with a one-line note per file, a suggested reading order by dependency, and the key concepts someone unfamiliar with the codebase needs. About a one-minute read.
-- **`html` output** (the default): read the HTML template and follow its content floor for a change (every changed file with `+N −M`, a Where-to-focus list, a risk mark per file, the required topics); find the downstream consumers by grepping for imports of the changed files. Write `<Output directory>/explain-<slug>-<YYYY-MM-DD>.html`, check it (Step 4b), then print one paragraph of conclusion plus `📄 Explainer written to: <path>`.
+- **`print` output** (change targets): write nothing to disk. Return only the audience-calibrated card in rich markdown: What, Why, Before/After, Impact, Key changes, Breaking changes, change type and risk, a file breakdown with a one-line note per file, a suggested reading order by dependency, and the key concepts someone unfamiliar with the codebase needs. About a one-minute read.
+- **`html` output** (the default): read the HTML template and follow its content floor for a change (every changed file with `+N −M`, a Where-to-focus list, a risk mark per file, the required topics); find the downstream consumers by grepping for imports of the changed files. Write `<Output directory>/explain-<slug>-<YYYY-MM-DD>.html`, check it (Step 4b), then print one paragraph of conclusion plus `📄 Explainer written to: <Display directory>/<file name>`.
 - Calibrate to the audience with the table above.
 
 ## Print mode (state targets)
 
-For `file/module`, `symbol` and `question` with `print` output, run Steps 1–3, skip Steps 4–5 and write nothing to disk. Answer in rich markdown: a one-paragraph conclusion, then how it works and why, with `file:line` anchors and short commit hashes where the history matters, and label what was read versus inferred. No diagrams, no HTML. About a one-minute read.
+For `file/module`, `symbol` and `question` with `print` output, run Steps 1–3, follow "What every answer shows", skip Steps 4–5 and write nothing to disk. Answer in rich markdown: a one-paragraph conclusion, then how it works and why, with `file:line` anchors and short commit hashes where the history matters, and label what was read versus inferred. No drawn diagrams and no HTML; a before/after is a small table or two short code blocks. About a one-minute read.
 
 ## Constraints
 

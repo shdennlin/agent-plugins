@@ -17,8 +17,9 @@ All checks are mechanical and deliberately approximate, so a clean report means 
   avoid   - colored edge bars, a card inside a card, more than 5 emoji
   floor   - change: every changed file named with its +/- counts, stated totals that match the diff, diff-excerpt
             lines copied verbatim from git diff <base>...<ref> and adjacent there when shown back to back; both: a statement of what was not verified,
-            file:line anchors that resolve, no invented commit hashes
-  warnings - everything else: a change page without a diff excerpt, code excerpts without token colors, more than 3 <mark>, Expand all, jump links, topics,
+            file:line anchors that resolve, no invented commit hashes, no path that spells out this machine's repository
+            root or home directory
+  warnings - everything else: a change or bug page without a before/after, a root cause without a fix, a change page without a diff excerpt, code excerpts without token colors, more than 3 <mark>, Expand all, jump links, topics,
             review-focus list, risk marks, how-to-verify, state evidence and anchors, tabular numbers, text-wrap:
             balance, untracked anchor files, keyword checks skipped because the page is not in English.
 """
@@ -667,6 +668,34 @@ def run(path, kind, numstat_path, ref, base_branch=""):
     elif not re.search(r"not verified|not checked|did not (?:run|verify|check|measure)|was not (?:run|measured)|not (?:run|measured)|unverified|what i did not", visible, flags=re.I):
         violation("floor", "not_verified_missing", 1,
                   "The page never says what was not verified. Add a section headed 'What I did not verify' (grade it inferred).")
+
+    # Paths are repo-relative. Only this machine's own repository root and home directory count, so an example such as
+    # /home/user/app in quoted code is left alone. The markup is searched too, so an attribute cannot hide one.
+    own_dirs = [d for d in {os.getcwd() if in_repo else "", os.path.expanduser("~").rstrip("/")} if d.startswith("/") and len(d) > 1]
+    if own_dirs:
+        own_re = r"(?<![\w.~-])(?:%s)(?![\w.-])[^\s\"'<>`)]*" % "|".join(re.escape(d) for d in sorted(own_dirs, key=len, reverse=True))
+        full_paths = sorted(set(re.findall(own_re, unescape(body_markup))))
+        if full_paths:
+            violation("floor", "absolute_paths", len(full_paths),
+                      "The page spells out full paths on this machine: %s. Write a path from the repository root (src/auth.ts:12), or "
+                      "only the file name once the path is known." % ", ".join(full_paths[:4]))
+
+    # The difference and the way out: keyword checks on labels, so they only read English unless the component is used.
+    has_ba = all(re.search(r"class\s*=\s*[\"'](?:[^\"']*\s)?ba-%s[\s\"']" % side, body_markup) for side in ("before", "after"))
+    if non_en:
+        if not has_ba:
+            skipped_for_language.append("before/after")
+    else:
+        labels = heads + [re.sub(r"<[^>]+>", "", c) for c in
+                          re.findall(r"<(?:th|figcaption|dt)\b[^>]*>(.*?)</(?:th|figcaption|dt)>", body_markup, flags=re.S | re.I)]
+        labelled = all(any(re.search(r"\b%s\b" % w, t, flags=re.I) for t in labels) for w in ("before", "after"))
+        names_cause = any(re.search(r"root cause", h, flags=re.I) for h in heads)
+        if (kind == "change" or names_cause) and not (has_ba or labelled):
+            warning("before_after_missing", "The page does not show the difference as a before/after. Put the old and new (or broken and "
+                    "fixed) side by side with the before-after component: a diagram, code, a table or sample output.")
+        if names_cause and not any(re.search(r"\bfix|resolv|resolution|solution|remedy", h, flags=re.I) for h in heads):
+            warning("bug_fix_missing", "The page names a root cause but has no section on how to resolve it. Add a 'Fix' section, or "
+                    "'Proposed fix' when nobody has written it yet.")
 
     # file:line anchors and commit hashes are judged against the branch the page explains (--ref), not the working
     # tree. An unavailable ref, or no repository, skips them with a warning, never a violation.

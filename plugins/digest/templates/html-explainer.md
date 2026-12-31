@@ -15,6 +15,7 @@ Used by `/digest:explain` for every target by default. A reader often gets one p
 9. **Every changed file is accounted for** (for a change target). Each file appears by name with `+N −M` and one line on what changed, any total you state ("4 files, 232 added lines") matches the diff, and its risk mark and counts carry the semantic colors `--ok`, `--warn` and `--bad` (through the classes `ok`, `warn`, `bad`).
 10. **One highlight.** At least one `<mark>`, on the sentence the reader must not miss. More than three is a warning, since nothing then stands out.
 11. **Scripts only from the components.** Every inline `<script>` is a component's script, copied unchanged (spacing may differ). Do not write your own; the page must read fully with scripts off, which is how the render check sees it.
+12. **Repo-relative paths.** Write `src/auth/session.ts:42`, never the full path on this machine, in text, code, commands and attributes alike. Once a path is known, the file name alone is enough, unless two files share it.
 
 ## Avoid (the checker fails the page when these break)
 
@@ -25,6 +26,8 @@ Used by `/digest:explain` for every target by default. A reader often gets one p
 ## The page must say (the checker warns when these are missing)
 
 - **Conclusion first.** Say what this is, and for a change how risky it is, before any detail.
+- **The difference, as a before/after.** Always for a change and for a bug (broken, then fixed); for a concept or design when "without it / with it" makes the point; not for a plain "what is this". Use the form that shows it fastest: two diagrams for a flow, call order or structure, two code excerpts for logic or an API, the same input with both outputs for behavior, a table for settings or numbers, two trees for moved files. Forms may be combined when each makes a different point. Both sides show the same scenario, with only the difference colored. Use the `before-after` component.
+- **For a bug, the whole story,** in this order: origin (the commit or assumption that let it in) → trigger → symptom → root cause → fix → how to verify. Name the last ones in headings ("Root cause", "Fix"). A fix nobody has written is headed "Proposed fix", its After side is labelled "After (proposed)", and it is graded `inferred`. If the history does not show the origin, say so.
 - **For a change:** what changed and why; the impact, what users now see; breaking changes and how to migrate; risks; design decisions and trade-offs; questions for the author; and downstream consumers or callers, meaning what else depends on the changed files. Name each file with `+N −M` and a risk level (low, worth a look, needs attention) on its row, or group the low-risk files under a heading such as "Low risk (8 files)". Show the key lines of the change as a diff with the `code-diff` component, copied verbatim from the diff. Add a "Where to focus" list, most important first, naming the file and why. End with a "How to verify" section listing the commands to run.
 - **For a state question** (a file, symbol or how-or-why): the commands you ran, the key commits by short hash, code excerpts in `<pre>`, and at least two `file:line` anchors.
 - **Highlighted code.** In every code excerpt, wrap keywords, strings, comments and numbers in `<span class="tk-kw">`, `tk-str`, `tk-com` and `tk-num`.
@@ -35,6 +38,7 @@ Used by `/digest:explain` for every target by default. A reader often gets one p
 Ready-made parts in `components/`, next to this template. Each file says when to use it, what to copy, and how it reads with scripts off. Pick from this list and read only the files you will use; copy their CSS and script unchanged, and change only the markup's text and data.
 
 - `expand-all.html`: an Expand all / Collapse all button, for a page with two or more `<details>`.
+- `before-after.html`: two sides to compare, holding any content (diagram, code, table, output); for a change, a bug or a concept.
 - `code-diff.html`: a diff-style excerpt with added and removed lines; the best excerpt for a branch or PR.
 - `code-extras.html`: a file-name bar with a Copy button, real line numbers, and highlighted lines, for a long excerpt.
 - `file-tree.html`: changed files as a folder tree with `+N −M` and risk, for about ten or more files.

@@ -97,10 +97,10 @@ for f in "$AGENT" "$CODEX"; do
   grep -q -i 'fix' "$f" && grep -q -- '--numstat' "$f" || fail "$f must say to fix what the checker reports and pass --numstat for change targets"
 done
 
-# 12. Version 3.3.0 in both manifests, and the README admits the python3 dependency.
-[[ "$(jq -r .version "$D/.claude-plugin/plugin.json")" == "3.3.0" ]] || fail "plugin.json must be 3.3.0"
-[[ "$(jq -r '.plugins[] | select(.name=="digest") | .version' "$D/../../.claude-plugin/marketplace.json")" == "3.3.0" ]] \
-  || fail "marketplace.json digest entry must be 3.3.0"
+# 12. Version 3.4.0 in both manifests, and the README admits the python3 dependency.
+[[ "$(jq -r .version "$D/.claude-plugin/plugin.json")" == "3.4.0" ]] || fail "plugin.json must be 3.4.0"
+[[ "$(jq -r '.plugins[] | select(.name=="digest") | .version' "$D/../../.claude-plugin/marketplace.json")" == "3.4.0" ]] \
+  || fail "marketplace.json digest entry must be 3.4.0"
 grep -q 'python3' "$README" || fail "README must name python3 as a requirement of the checker"
 grep -q 'check-explainer' "$README" || fail "README must mention the explainer checker"
 
@@ -178,6 +178,17 @@ for needle in '97%' 'about 16% to 20%' '`:focus-visible`' 'downstream consumers'
 done
 grep -q -F '## Must hold' "$TEMPLATE" && grep -q -F '## The page must say' "$TEMPLATE" && grep -q -F '## Yours' "$TEMPLATE" \
   || fail "template must keep the three sections: Must hold, The page must say, Yours"
+
+# 21b. Every writer (page or --print) knows the three things a reader asks for: the difference as a before/after,
+#      a bug told through to its fix, and repo-relative paths. The page spec has the detail.
+for f in "$AGENT" "$CODEX" "$TEMPLATE"; do
+  grep -q -i 'before/after' "$f" || fail "$f must ask for a before/after"
+  grep -q -i 'repo-relative' "$f" || fail "$f must ask for repo-relative paths"
+  grep -q -i 'root cause → fix' "$f" || fail "$f must carry a bug through to its fix"
+  grep -q -i 'proposed' "$f" || fail "$f must say an unimplemented fix is labelled proposed"
+done
+grep -q 'before-after.html' "$TEMPLATE" || fail "template must list the before-after component"
+[[ "$(grep -c '    Display directory: <output_label' "$CMD")" == "2" ]] || fail "both dispatch prompts must pass Display directory"
 
 # 22. The reference stylesheet the template points to exists, and every text color in it reaches 7:1 against the
 #     surface it sits on, in both modes (the template promises this, and the checker pins pages to these tokens).

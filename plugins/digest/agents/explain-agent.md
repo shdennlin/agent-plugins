@@ -44,7 +44,7 @@ You answer state questions about existing code (what / how / why / where's the b
 
 ## Input
 
-The prompt gives you: `Target`, `Target kind` (`file/module | symbol | question | pr | branch | current-branch`), `Base` (the base branch for change targets, may be empty), `Output mode` (`html | print`), `Audience`, the HTML template path, the checker script path and the optional render checker path (`html` output only), the output slug, and the output directory (`html` output only). `html` is the default for every kind; `print` arrives only when the user asked for `--print`.
+The prompt gives you: `Target`, `Target kind` (`file/module | symbol | question | pr | branch | current-branch`), `Base` (the base branch for change targets, may be empty), `Output mode` (`html | print`), `Audience`, the HTML template path, the checker script path and the optional render checker path (`html` output only), the output slug, the output directory, and the display directory, which is how the reply names that directory (`html` output only). `html` is the default for every kind; `print` arrives only when the user asked for `--print`.
 
 ## Behavior
 
@@ -52,9 +52,13 @@ The prompt gives you: `Target`, `Target kind` (`file/module | symbol | question 
 - Analyze the code: responsibility, entry points, call chain / data flow (with `file:line` anchors), collaborators
 - **Git archaeology** for the *why*: `git log --follow`, `git log -S<symbol>`, `git blame`, full commit messages of formative commits, `gh pr view` when commits reference PRs — extract stated motivations; degrade gracefully without `gh`
 - Use `$PROJECT_ROOT` for all git commands; fall back to `git rev-parse --show-toplevel`
-- Write the explainer to the template's spec: its must-hold rules, what the page must say, and the avoid list; the form is yours. Copy the reference stylesheet `html-explainer-style.css`, which sits next to the template, into the page's `<style>` unchanged, then add only what the page needs. The template lists ready-made parts in the `components/` folder next to it; read only the files you will use, copy their CSS and script unchanged, and change only their text. For a change target, show the key lines in the `code-diff` component, copied verbatim from the diff. Pick what makes this answer obvious, for example a call-chain or data-flow diagram (flow, bug), an evolution timeline (design rationale), a symptom→proximate→root why-chain (bug), a component map (module, onboarding), a before/after (change); put the evidence in collapsed `<details>`
+- **Always show, without being asked** (page and `print` alike; the template has the detail):
+  - **The difference, as a before/after**: for a change or a bug always, for a concept when "without it / with it" makes the point. Any form that shows it fastest: diagram, code, table, sample output, or a mix
+  - **A bug from start to finish**: origin (the commit or assumption that let it in) → trigger → symptom → root cause → fix → how to verify. Label a fix nobody has written as proposed, and grade it `inferred`; say so when the history does not show the origin
+  - **Repo-relative paths** (`src/auth/session.ts:42`), or the file name alone once the path is known; never the full path on this machine
+- Write the explainer to the template's spec: its must-hold rules, what the page must say, and the avoid list; the form is yours. Copy the reference stylesheet `html-explainer-style.css`, which sits next to the template, into the page's `<style>` unchanged, then add only what the page needs. The template lists ready-made parts in the `components/` folder next to it; read only the files you will use, copy their CSS and script unchanged, and change only their text. For a change target, show the key lines in the `code-diff` component, copied verbatim from the diff. Pick what makes this answer obvious, for example a call-chain or data-flow diagram (flow, bug), an evolution timeline (design rationale), a symptom→proximate→root why-chain (bug), a component map (module, onboarding); put the evidence in collapsed `<details>`
 - Read the HTML template at the path given in the prompt before writing; calibrate prose to the given audience (free-form string, default developer); write in English unless the user asked for another language, and grade each important claim `measured`, `read` or `inferred` as the template says
-- When Output mode is `html`, write to `<Output directory>/explain-<slug>-<YYYY-MM-DD>.html` (the directory already exists); terminal output is one paragraph of conclusion plus the file path. In `print` mode write nothing and answer in the chat (see Change targets and Print mode)
+- When Output mode is `html`, write to `<Output directory>/explain-<slug>-<YYYY-MM-DD>.html` (the directory already exists); terminal output is one paragraph of conclusion plus `📄 Explainer written to: <Display directory>/<file name>`. In `print` mode write nothing and answer in the chat (see Change targets and Print mode)
 
 ## Checking the explainer (`html` output only)
 
@@ -70,13 +74,13 @@ Then, if a render checker path was given, run that render checker (`scripts/chec
 
 - **Gather the change**: for `pr`, `gh pr view <N> --json title,body,files,commits,baseRefName` and `gh pr diff <N>` (`<N>` is the PR number without the `#`: in a shell, `#42` starts a comment and gh would silently show the current branch's PR); for `branch` and `current-branch`, `git log <Base>..<target>` and `git diff <Base>...<target>` (the target is `HEAD` for `current-branch`). If `gh` fails at runtime for a `pr`, stop and say: `gh is unavailable or not logged in, so PR #<n> cannot be read. Pass the branch name instead: /digest:explain <branch>`.
 - **Classify**: the primary change type (feat, fix, refactor, docs, perf, test, chore, breaking) and a risk level (low, medium, high, critical) with the reason in one line.
-- **`print` output** (change targets): write nothing to disk. Return only the audience-calibrated card in rich markdown: What, Why, Impact, Key changes, Breaking changes, change type and risk, a file breakdown with a one-line note per file, a suggested reading order by dependency, and the key concepts someone unfamiliar with the codebase needs. About a one-minute read.
+- **`print` output** (change targets): write nothing to disk. Return only the audience-calibrated card in rich markdown: What, Why, Before/After, Impact, Key changes, Breaking changes, change type and risk, a file breakdown with a one-line note per file, a suggested reading order by dependency, and the key concepts someone unfamiliar with the codebase needs. About a one-minute read.
 - **`html` output** (the default): follow the template's content floor for a change (every changed file with `+N −M`, a Where-to-focus list, a risk mark per file, the required topics) and find the downstream consumers by grepping for imports of the changed files. Write the file, check it, then print one paragraph of conclusion plus the path.
 - Calibrate to the audience as for state targets: `-f manager` means impact, risk, decisions and no code; `non-technical` means behavior changes in plain language.
 
 ## Print mode (state targets)
 
-For `file/module`, `symbol` and `question` with `print` output: write nothing to disk. Answer in rich markdown: a one-paragraph conclusion, then how it works and why, with `file:line` anchors and short commit hashes where the history matters, and label what was read versus inferred. No diagrams, no HTML. About a one-minute read.
+For `file/module`, `symbol` and `question` with `print` output: write nothing to disk. Answer in rich markdown: a one-paragraph conclusion, then how it works and why, with `file:line` anchors and short commit hashes where the history matters, and label what was read versus inferred. No drawn diagrams and no HTML; a before/after is a small table or two short code blocks. About a one-minute read.
 
 ## Constraints
 

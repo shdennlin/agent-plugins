@@ -71,6 +71,7 @@ button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var
 </table></div></details>
 <details><summary>Details</summary><p>Why: the old parser was fragile (see src/util.ts:3). Impact: users see clearer errors. Breaking: the old flag is removed, migrate to the new one. Risk: error paths are new. Design decisions: one parser instead of two, a trade-off for size. Questions for the author: should the flag stay as an alias? Downstream consumers: the CLI wrapper calls the parser.</p></details>
 <pre class="diff"><code><span class="d-ctx">…</span><span class="d-add">line 5</span></code></pre>
+<figure class="ba"><div class="ba-before"><p class="ba-label">Before</p><p>A bad flag prints a stack trace.</p></div><div class="ba-after"><p class="ba-label">After</p><p>A bad flag prints one line.</p></div></figure>
 <section id="verify"><h2>How to verify</h2><p>Run <code>bash tests/run.sh</code> and read the last line.</p></section>
 <section id="gaps"><h2>What I did not verify</h2><p>I did not run the CLI end to end. <span class="g">inferred</span> The unit tests passed locally. <span class="g">measured</span></p></section>
 </main>
@@ -176,7 +177,7 @@ expect_ok "a component script with different spacing" ok-ws.html --numstat numst
 good_change >base.html
 python3 -I "$HERE/assemble-components.py" base.html "$COMP" >all-components.html
 expect_ok "all components on one page" all-components.html --numstat numstat.tsv
-[[ "$(grep -c '<!-- component:' all-components.html)" -ge 9 ]] || fail "the assembled page should carry every component"
+[[ "$(grep -c '<!-- component:' all-components.html)" -ge 10 ]] || fail "the assembled page should carry every component"
 
 # 2k. A change page shows the change itself: no diff excerpt is a warning.
 good_change | sed 's|<pre class="diff"><code><span class="d-ctx">…</span><span class="d-add">line 5</span></code></pre>||' >warn.html
@@ -473,6 +474,38 @@ run_check warn.html --numstat numstat.tsv
 good_change | sed 's|h1,h2{text-wrap:balance}||; s| text-wrap: balance;||' >warn.html
 run_check warn.html --numstat numstat.tsv
 [[ "$RC" == "0" && "$(ids)" == "" && "$(warn_ids)" == "text_wrap_balance_missing" ]] || fail "text-wrap balance is a warning: rc=$RC ids=$(ids) warns=$(warn_ids)"
+
+# 8b. Paths are repo-relative: the real repository root or home directory on the page is a violation, wherever it sits
+#     (text, code, an attribute); a path that only looks like a home directory is somebody's example and passes.
+ROOT_REAL="$(git rev-parse --show-toplevel)"
+good_change | sed "s|(see src/util.ts:3)|(see <code>$ROOT_REAL/src/util.ts:3</code>)|" >bad.html
+expect_only "absolute repo path" absolute_paths bad.html --numstat numstat.tsv
+printf '%s' "$OUT" | jq -r '.violations[0].message' | grep -q 'src/util.ts' || fail "the message must name the path"
+good_state | sed "s|<h1>|<h1 title=\"$HOME/notes.md\">|" >bad.html
+expect_only "home path in an attribute" absolute_paths bad.html --kind state
+good_change | sed 's|(see src/util.ts:3)|(see <code>/home/someone-else/app.log</code> and src/util.ts:3)|' >ok.html
+expect_ok "an example path that is not this machine's" ok.html --numstat numstat.tsv
+good_change | sed "s|(see src/util.ts:3)|(see <code>$ROOT_REAL-other/x</code> and src/util.ts:3)|" >ok.html
+expect_ok "a sibling folder that shares the root's prefix" ok.html --numstat numstat.tsv
+
+# 8c. A change, and a bug, shows the difference as a before/after. Any form counts: the component or a labelled table.
+good_change | sed 's|<figure class="ba">.*</figure>||' >bad.html
+expect_warn "change without before/after" before_after_missing bad.html --numstat numstat.tsv
+good_change | sed 's|<figure class="ba">.*</figure>|<div class="wrap"><table><tr><th>Before</th><th>After</th></tr><tr><td>a trace</td><td>one line</td></tr></table></div>|' >ok.html
+expect_ok "before/after as a table" ok.html --numstat numstat.tsv
+[[ "$(warn_ids)" == "" ]] || fail "a Before/After table counts: $(warn_ids)"
+good_state | sed 's|<figure class="ba">.*</figure>||' >ok.html
+expect_ok "a plain state page needs no before/after" ok.html --kind state
+[[ "$(warn_ids)" == "" ]] || fail "a plain state page needs no before/after: $(warn_ids)"
+good_state | sed 's|<figure class="ba">.*</figure>|<h2>Root cause</h2><p>A stale read.</p><h2>Fix</h2><p>Lock it.</p>|' >bad.html
+expect_warn "bug without before/after" before_after_missing bad.html --kind state
+
+# 8d. A page that names a root cause also says how to resolve it.
+good_state | sed 's|<figure class="ba">|<h2>Root cause</h2><p>A stale read.</p>&|' >bad.html
+expect_warn "root cause without a fix" bug_fix_missing bad.html --kind state
+good_state | sed 's|<figure class="ba">|<h2>Root cause</h2><p>A stale read.</p><h2>Proposed fix</h2><p>Lock it.</p>&|' >ok.html
+expect_ok "root cause with a fix" ok.html --kind state
+[[ "$(warn_ids)" == "" ]] || fail "root cause with a fix: $(warn_ids)"
 
 # 9. Several violations are all reported, and the output is valid JSON with a message per violation.
 good_change | sed 's|</head>|<link rel="stylesheet" href="https://x.test/a.css"></head>|; s|<span class="g">[a-z]*</span>||g' >bad.html
